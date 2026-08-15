@@ -158,6 +158,32 @@
 
       <hr class="rule">
 
+      <h2 class="section-head">Live tube network</h2>
+      <p class="dispatch">Connects the squad over the real tube network so scores update by themselves. Costs about 1&nbsp;MB to switch on, so it stays off until somebody asks for it. Everything else works without it.</p>
+
+      <div id="live-idle">
+        <button class="btn btn-primary btn-block" id="btn-live-host">Open a tube channel</button>
+        <label class="label" for="live-ticket-in">Or join one with a channel ticket</label>
+        <textarea id="live-ticket-in" class="text-input roster-blob" rows="2"
+                  autocomplete="off" autocapitalize="none" spellcheck="false"
+                  placeholder="squad…"></textarea>
+        <button class="btn btn-ghost btn-block" id="btn-live-join">Join the channel</button>
+      </div>
+
+      <div id="live-status" class="live-status" hidden>
+        <span class="live-pip" id="live-pip">●</span>
+        <span id="live-status-text">Connecting…</span>
+      </div>
+
+      <div id="live-panel" hidden>
+        <div class="ticket-label">Invite link — anyone who opens it joins the channel</div>
+        <textarea id="live-invite" class="text-input roster-blob" rows="3" readonly></textarea>
+        <button class="btn btn-primary btn-block" id="btn-live-copy">Copy the invite link</button>
+        <button class="btn btn-ghost btn-block" id="btn-live-stop">Leave the channel</button>
+      </div>
+
+      <hr class="rule">
+
       <h2 class="section-head">Share the roster</h2>
       <p class="dispatch">The roster merges instead of overwriting, so it does not matter who shares with whom, in what order, or how many times. Nobody's cases can be lost, and nobody's real name is ever in the file.</p>
 
@@ -182,7 +208,8 @@
     <div class="pad">
       <div class="badge" id="badge-card">
         <div class="badge-top">
-          <div class="badge-o" aria-hidden="true">O</div>
+          <canvas class="badge-avatar" id="badge-avatar" width="128" height="128"
+                  role="img" aria-label="Your agent portrait"></canvas>
           <div>
             <div class="badge-org">ODD SQUAD</div>
             <div class="badge-precinct">PRECINCT 13579</div>
@@ -198,6 +225,15 @@
         </dl>
         <div class="badge-stamps" id="badge-stamps"></div>
       </div>
+
+      <h2 class="section-head">Agent portrait</h2>
+      <p class="dispatch">Every agent gets a portrait drawn from their badge number. Pick a different one, shuffle until you like it, or save it as a picture.</p>
+      <div class="avatar-picker" id="avatar-picker"></div>
+      <button class="btn btn-primary btn-block" id="btn-avatar-random">Shuffle a new portrait</button>
+      <button class="btn btn-ghost btn-block" id="btn-avatar-reset">Back to my badge default</button>
+      <button class="btn btn-ghost btn-block" id="btn-avatar-save">Save it as a picture</button>
+
+      <hr class="rule">
 
       <button class="btn btn-ghost btn-block" id="btn-detector">🔦 Run the oddness detector</button>
       <button class="btn btn-ghost btn-block btn-danger" id="btn-reset">Turn in my badge (start over)</button>
@@ -244,6 +280,7 @@
 <!-- Classic scripts, not modules, so the kit also runs straight off a
      downloaded file:// copy if the wifi ever gives up at the party. -->
 <script src="cases.js"></script>
+<script src="avatar.js"></script>
 <script src="sync.js"></script>
 <script src="app.js"></script>
 </body>

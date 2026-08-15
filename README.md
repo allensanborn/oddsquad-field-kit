@@ -4,7 +4,7 @@ A phone-sized web app for an Odd Squad themed birthday party. Guests get sworn i
 
 Local-first throughout. The whole kit runs with the phone in airplane mode, gadgets pass between phones with no network at all, and the squad leaderboard is a CRDT that merges cleanly whenever devices get back in touch — in any order, over any channel.
 
-Static files only. No backend, no build step, no dependencies.
+Static files only, no backend. The core kit has no build step and no dependencies; the optional live-sync transport is a small Rust/wasm crate whose build output is committed, so deploying is still just copying files.
 
 ## Running it
 
@@ -64,10 +64,11 @@ Your own row is always read from local state rather than merged in, so a roster 
 ### The wire format
 
 ```
-OSQ1~7351.12.511~1953.3.27
-     │    │   └── bitmask of closed cases
-     │    └────── index into O_NAMES, so the codename costs 1-2 chars
-     └─────────── badge number
+OSQ1~7351.12.511.9042~1953.3.27
+     │    │   │    └── packed portrait, omitted when it is the badge default
+     │    │   └─────── bitmask of closed cases
+     │    └─────────── index into O_NAMES, so the codename costs 1-2 chars
+     └──────────────── badge number
 ```
 
 Plain text on purpose: it survives a group chat, a URL fragment, and being read aloud. Twenty agents come to **244 characters** — small enough for a text message, a URL, or a QR code.
@@ -98,14 +99,54 @@ window.__oddsquad.importRoster(blob);            // merges, re-renders, returns 
 
 Because merge is a CRDT, a transport needs no ordering guarantees, no delivery guarantees, no dedup, and no conflict handling. It can drop messages, deliver them twice, or deliver them out of order, and the roster still converges. That is the whole reason the data model was worth getting right first.
 
-**iroh-gossip is the natural fit here** and is a genuinely good match: a gossip topic is unordered and at-least-once, which is exactly the delivery contract a CRDT is happy with. It is not wired up because it is a bigger job than one evening:
+`live.js` is exactly that, in about 90 lines: it broadcasts on a timer and on every case close, and hands every payload it receives straight to `importRoster`. There is no reconciliation code in it at all, because there is nothing for reconciliation to do.
 
-- iroh compiles to Wasm and `iroh-gossip` has supported browsers since 0.33
-- n0 run free public relays and hardcode them, so there is nothing to host
-- browsers cannot hole-punch (no UDP from the sandbox), so it is relay-only — fine for a 244-byte roster
-- but there is **no prebuilt npm package**. It needs a Rust toolchain and an application-specific wrapper crate exposing JS bindings via `wasm-bindgen`, built with `iroh = { version = "1", default-features = false }`
+## Live sync over iroh-gossip
 
-See [iroh's WebAssembly docs](https://docs.iroh.computer/languages/wasm-browser) and the browser chat example in [iroh-examples](https://github.com/n0-computer/iroh-examples). When that wrapper exists, wiring it in means calling `importRoster` on each gossip message and broadcasting `exportRoster()` on each case close. Nothing in `sync.js` or the UI has to change.
+The **Live tube network** button connects the squad over [iroh](https://www.iroh.computer/) gossip. One phone opens a channel and gets an invite link; everyone else opens it and scores then update by themselves.
+
+Gossip is unordered and at-least-once, which is precisely the delivery contract the roster CRDT already tolerates. That is why the Rust side is thin — it moves opaque strings and nothing more.
+
+Some things worth knowing:
+
+- **Browsers cannot hole-punch.** No UDP from the sandbox, so iroh runs relay-only here. Traffic stays end-to-end encrypted; n0's public relays forward bytes they cannot read. For a 244-byte roster this costs nothing.
+- **Relays are free and hardcoded.** n0 runs them. There is no server to stand up.
+- **Tickets carry full `EndpointAddr`s, not bare `EndpointId`s.** An id alone makes the joining phone resolve it through DNS/pkarr discovery first, and if that has not landed the dial fails immediately with `No addressing information available`. Shipping the relay URL in the ticket takes the lookup off the critical path. Relay addresses only — browsers cannot use direct IPs, and the ticket wants to fit in a QR code.
+- **The bundle is ~3 MB (1.1 MB gzipped) and loads on demand.** It is never precached, so guests who never switch it on pay nothing, and the service worker caches it only once somebody opts in.
+
+### Building the wasm
+
+`net-pkg/` is committed so the site stays a pile of static files. Rebuild only when `net/src/lib.rs` changes:
+
+```sh
+./build-net.sh
+```
+
+One-time setup:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+rustup target add wasm32-unknown-unknown
+brew install wasm-pack llvm
+```
+
+**Homebrew LLVM is not optional.** `ring` compiles C and Apple's bundled clang has no WebAssembly target, so the build dies with `No available targets are compatible with triple wasm32-unknown-unknown`.
+
+Modelled on the browser examples in [iroh-examples](https://github.com/n0-computer/iroh-examples); see also [iroh's WebAssembly docs](https://docs.iroh.computer/languages/wasm-browser).
+
+### Testing it
+
+`e2e/gossip.mjs` drives two real browser contexts through the whole path and asserts a roster crosses between them over n0's relays. See `e2e/README.md`.
+
+## Pixel portraits
+
+Every agent gets a 16x16 pixel portrait. It derives from the badge number, so it costs **zero bytes to share** and two phones independently draw the same face for the same agent. Roughly 4100 of the 4500 possible badges produce a visually distinct portrait.
+
+Guests can override it: six presets, a shuffle button, and a save-as-PNG for a printed name tag or a profile picture. A customised portrait packs into a 17-bit integer, which is the only thing that has to travel, appended as an optional fourth field on the roster row.
+
+**These are drawn from scratch, not traced or downscaled from the show.** What actually reads as "Odd Squad" is the uniform — a kid in a dark suit with a bright tie and an earpiece — so `avatar.js` encodes that as a character-map template and varies palette and features on top. Nothing here is a derivative of anybody's copyrighted character art, which matters because this repo is public.
+
+To add features, extend `FIELDS` in `avatar.js` and the packer widens automatically. Keep the total under 17 bits or bump the ceiling in `sync.js`'s decoder; `test.mjs` asserts the bound.
 
 ## Files
 
@@ -114,8 +155,13 @@ See [iroh's WebAssembly docs](https://docs.iroh.computer/languages/wasm-browser)
 | `index.html` | All screens, toggled with the `hidden` attribute |
 | `style.css` | Dark agency navy and badge gold, thumb-sized targets |
 | `cases.js` | Case files, gadgets, ranks, O-names, detector findings — **edit this to change the puzzles** |
+| `avatar.js` | Procedural pixel-portrait generator: template, palettes, packing |
 | `sync.js` | The roster CRDT, its wire format, and merge. No transport, on purpose |
 | `app.js` | State, rendering, answer checking, tube codes, roster UI |
+| `live.js` | Lazy-loaded glue for the iroh-gossip transport |
+| `net/` | Rust crate: the wasm gossip transport. Build it with `./build-net.sh` |
+| `net-pkg/` | Committed wasm build output, so Pages needs no build step |
+| `e2e/` | Two-browser live-sync test |
 | `sw.js` | Cache-first service worker; bump `CACHE` to ship an update |
 | `test.mjs` | Offline smoke test, `node test.mjs` |
 | `icon.svg` | Home-screen icon |

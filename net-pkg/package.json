@@ -1,0 +1,17 @@
+{
+  "name": "oddsquad-net",
+  "type": "module",
+  "description": "iroh-gossip transport for the Odd Squad Field Kit squad roster",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "oddsquad_net_bg.wasm",
+    "oddsquad_net.js",
+    "oddsquad_net.d.ts"
+  ],
+  "main": "oddsquad_net.js",
+  "types": "oddsquad_net.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

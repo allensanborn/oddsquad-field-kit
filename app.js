@@ -24,7 +24,26 @@
     return {
       v: 1, realName: '', codename: '', badge: '',
       closed: [], gadgets: [], partner: null,
+      // null means "derive from my badge", which costs nothing to share.
+      avatar: null,
     };
+  }
+
+  var AV = window.OS_AVATAR;
+
+  // A customised portrait is a packed int; otherwise it falls out of the
+  // badge, so two phones draw the same face for the same agent with no
+  // bytes exchanged.
+  function myAvatarParams() {
+    return state.avatar === null || state.avatar === undefined
+      ? AV.fromBadge(state.badge)
+      : AV.unpack(state.avatar);
+  }
+
+  function avatarFor(badge, packed) {
+    return (packed === null || packed === undefined)
+      ? AV.fromBadge(badge)
+      : AV.unpack(packed);
   }
 
   function load() {
@@ -388,6 +407,7 @@
     if (gotGadget) state.gadgets.push(g.id);
     save();
     renderAll();
+    publish();
 
     var lines = [];
     if (gotGadget) lines.push('The lab issued you the ' + g.name + ' ' + g.emoji + '.');
@@ -584,6 +604,7 @@
         badge: b,
         codename: DATA.O_NAMES[e.o] || 'Agent',
         closed: SYNC.countBits(e.mask),
+        avatar: e.av,
         isMe: !!mine && b === mine.badge,
       };
     });
@@ -610,10 +631,13 @@
       li.className = 'roster-row' + (r.isMe ? ' is-me' : '');
       li.innerHTML =
         '<span class="roster-place"></span>' +
+        '<canvas class="roster-avatar" width="64" height="64" aria-hidden="true"></canvas>' +
         '<span class="roster-who"><span class="roster-name"></span>' +
         '<br><span class="roster-badge"></span></span>' +
         '<span class="roster-score"></span>';
       li.querySelector('.roster-place').textContent = medals[i] || String(i + 1);
+      AV.draw(li.querySelector('.roster-avatar'),
+              r.isMe ? myAvatarParams() : avatarFor(r.badge, r.avatar), 4);
       li.querySelector('.roster-name').textContent =
         'Agent ' + r.codename + (r.isMe ? ' (you)' : '');
       li.querySelector('.roster-badge').textContent = '13579-' + r.badge;
@@ -677,6 +701,7 @@
     var changed = ingestRoster(incoming);
     $('roster-in').value = '';
     renderAll();
+    publish();
     var n = Object.keys(incoming).length;
     out.className = 'verdict is-good';
     out.textContent = changed
@@ -684,14 +709,107 @@
       : 'Already had all of that. Nothing changed, which is how it should be.';
   });
 
+  // ── Live sync over iroh-gossip ─────────────────────────────────────
+  //
+  // Strictly an enhancement. It is loaded on demand, every failure path
+  // leaves the rest of the kit untouched, and because the roster is a CRDT
+  // the online and offline paths are the same merge — going live is just a
+  // faster way to deliver the identical blob.
+
+  var live = null;
+  var pendingTicket = null;
+
+  function liveStatus(kind, text) {
+    var box = $('live-status');
+    box.hidden = false;
+    $('live-status-text').textContent = text;
+    $('live-pip').className = 'live-pip is-' + kind;
+  }
+
+  function snapshot() { return SYNC.encode(currentRoster()); }
+
+  async function goLive(ticket) {
+    if (live) return;
+    $('live-idle').hidden = true;
+    liveStatus('connecting', 'Loading the tube network…');
+
+    try {
+      var mod = await import('./live.js');
+      live = await mod.connect({
+        ticket: ticket || null,
+        snapshot: snapshot,
+        onStatus: function (kind, text) { liveStatus(kind, text); },
+        onEvent: function (ev, peerCount) {
+          if (ev.type === 'roster') {
+            var incoming = SYNC.decode(ev.text);
+            if (incoming && ingestRoster(incoming)) renderAll();
+          }
+          liveStatus('live', peerCount === 0
+            ? 'Connected. Waiting for other agents…'
+            : peerCount + ' other agent' + (peerCount === 1 ? '' : 's') + ' on the channel.');
+        },
+      });
+
+      var url = location.origin + location.pathname + '#squad=' + live.ticket;
+      $('live-invite').value = url;
+      $('live-panel').hidden = false;
+      liveStatus('live', 'Connected. Waiting for other agents…');
+    } catch (err) {
+      live = null;
+      $('live-idle').hidden = false;
+      liveStatus('error', 'Could not reach the tube network. Everything else still works — share the roster by hand below.');
+    }
+  }
+
+  $('btn-live-host').addEventListener('click', function () { goLive(null); });
+
+  $('btn-live-join').addEventListener('click', function () {
+    var t = $('live-ticket-in').value.trim();
+    if (!t) { $('live-ticket-in').focus(); return; }
+    goLive(t);
+  });
+
+  $('btn-live-copy').addEventListener('click', function () {
+    var url = $('live-invite').value;
+    if (navigator.clipboard) navigator.clipboard.writeText(url).catch(function () {});
+    if (navigator.share) navigator.share({ title: 'Odd Squad', url: url }).catch(function () {});
+  });
+
+  $('btn-live-stop').addEventListener('click', function () {
+    if (live) live.close();
+    live = null;
+    $('live-panel').hidden = true;
+    $('live-status').hidden = true;
+    $('live-idle').hidden = false;
+  });
+
+  // Push our roster out whenever it changes, so other phones see a case
+  // close as it happens rather than on the next heartbeat.
+  function publish() {
+    if (live) live.broadcast(snapshot());
+  }
+
   // A roster can also arrive as a link, so sharing works through any app
   // that only passes URLs around.
   function importFromUrl() {
-    var frag = location.hash ? location.hash.slice(1) : '';
-    if (frag.indexOf(SYNC.TAG) === -1) return;
-    var incoming = SYNC.decode(decodeURIComponent(frag));
-    if (!incoming) return;
-    ingestRoster(incoming);
+    var frag = location.hash ? decodeURIComponent(location.hash.slice(1)) : '';
+    if (!frag) return;
+
+    var handled = false;
+
+    // An invite to the live channel. Prefilled rather than auto-joined —
+    // joining pulls down about a megabyte, which is not something to do to
+    // somebody's phone without them tapping a button.
+    if (frag.indexOf('squad=') === 0) {
+      pendingTicket = frag.slice('squad='.length);
+      $('live-ticket-in').value = pendingTicket;
+      handled = true;
+    } else if (frag.indexOf(SYNC.TAG) !== -1) {
+      var incoming = SYNC.decode(frag);
+      if (incoming) { ingestRoster(incoming); handled = true; }
+    }
+
+    if (!handled) return;
     try { history.replaceState(null, '', location.pathname + location.search); }
     catch (e) { location.hash = ''; }
   }
@@ -699,6 +817,8 @@
   // ── Badge ──────────────────────────────────────────────────────────
 
   function renderBadge() {
+    AV.draw($('badge-avatar'), myAvatarParams(), 8);
+    renderAvatarPicker();
     $('badge-codename').textContent = 'Agent ' + state.codename;
     $('badge-realname').textContent = 'also known as ' + state.realName;
     $('badge-rank').textContent = rankFor(state.closed.length);
@@ -717,6 +837,58 @@
       stamps.appendChild(d);
     });
   }
+
+  // ── Portrait picker ────────────────────────────────────────────────
+
+  function setAvatar(params) {
+    state.avatar = params === null ? null : AV.pack(params);
+    save();
+    renderAll();
+    publish();
+  }
+
+  function renderAvatarPicker() {
+    var wrap = $('avatar-picker');
+    wrap.innerHTML = '';
+    var mine = AV.pack(myAvatarParams());
+
+    AV.PRESETS.forEach(function (preset) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'avatar-option' +
+        (AV.pack(preset.params) === mine ? ' is-picked' : '');
+      btn.title = preset.name;
+      btn.setAttribute('aria-label', preset.name);
+
+      var c = document.createElement('canvas');
+      AV.draw(c, preset.params, 5);
+      btn.appendChild(c);
+
+      var cap = document.createElement('span');
+      cap.className = 'avatar-caption';
+      cap.textContent = preset.name;
+      btn.appendChild(cap);
+
+      btn.addEventListener('click', function () { setAvatar(preset.params); });
+      wrap.appendChild(btn);
+    });
+  }
+
+  $('btn-avatar-random').addEventListener('click', function () {
+    setAvatar(AV.randomParams());
+  });
+
+  $('btn-avatar-reset').addEventListener('click', function () {
+    setAvatar(null);
+  });
+
+  $('btn-avatar-save').addEventListener('click', function () {
+    var a = document.createElement('a');
+    a.download = 'odd-squad-agent-' + state.codename.toLowerCase() + '.png';
+    // Big enough to be a profile picture or a printed name tag.
+    a.href = AV.toDataURL(myAvatarParams(), 24);
+    a.click();
+  });
 
   $('btn-reset').addEventListener('click', function () {
     if (!window.confirm('Turn in your badge and wipe this agent?')) return;

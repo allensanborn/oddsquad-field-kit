@@ -3,12 +3,13 @@
    is the point: once a phone has loaded it once, the party can happen in
    a basement with no signal. Bump CACHE to ship an update. */
 
-var CACHE = 'oddsquad-field-kit-v2';
+var CACHE = 'oddsquad-field-kit-v3';
 var ASSETS = [
   './',
   'index.html',
   'style.css',
   'cases.js',
+  'avatar.js',
   'sync.js',
   'app.js',
   'icon.svg',
@@ -35,10 +36,25 @@ self.addEventListener('activate', function (e) {
 
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
+
+  var url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;   // relays etc: leave alone
+
   e.respondWith(
     caches.match(e.request).then(function (hit) {
       if (hit) return hit;
-      return fetch(e.request).catch(function () {
+
+      return fetch(e.request).then(function (res) {
+        /* The iroh wasm bundle is ~3 MB and deliberately not precached — it
+           would turn a fast first load into a slow one for the majority of
+           guests who never switch live sync on. Cache it once somebody
+           actually opts in, so the second visit is instant. */
+        if (res && res.ok && /\/(live\.js|net-pkg\/)/.test(url.pathname)) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
+        }
+        return res;
+      }).catch(function () {
         return caches.match('index.html');
       });
     })

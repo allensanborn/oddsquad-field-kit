@@ -1,0 +1,41 @@
+[package]
+name = "oddsquad-net"
+version = "0.1.0"
+edition = "2024"
+description = "iroh-gossip transport for the Odd Squad Field Kit squad roster"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1"
+console_error_panic_hook = "0.1.7"
+getrandom = { version = "0.3", features = ["wasm_js"] }
+iroh = { version = "1.0.0", default-features = false, features = ["tls-ring"] }
+iroh-gossip = { version = "0.101", default-features = false, features = ["net"] }
+iroh-tickets = "1.0.0"
+n0-future = "0.3"
+postcard = "1.1.1"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde-wasm-bindgen = "0.6.5"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3.18", features = ["env-filter"] }
+tracing-subscriber-wasm = "0.1.0"
+wasm-bindgen = "=0.2.122"
+wasm-bindgen-futures = "0.4"
+wasm-streams = "0.5"
+
+# wasm-opt needs these enabled or it rejects the iroh-generated module.
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["--enable-nontrapping-float-to-int", "--enable-bulk-memory"]
+
+# The bundle ships to phones over cellular, so optimise hard for size.
+[profile.release]
+codegen-units = 1
+strip = "symbols"
+debug = false
+lto = true
+opt-level = "z"
+panic = "abort"

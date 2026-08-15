@@ -31,10 +31,14 @@
 
   // ── Wire format ─────────────────────────────────────────────────────
   //
-  // OSQ1~7351.12.511~1953.3.27
-  //      │    │   └── bitmask of closed cases
-  //      │    └────── index into O_NAMES, so the codename travels in 1-2 chars
-  //      └─────────── badge number
+  // OSQ1~7351.12.511.9042~1953.3.27
+  //      │    │   │    └── packed portrait, omitted when it is the badge default
+  //      │    │   └─────── bitmask of closed cases
+  //      │    └─────────── index into O_NAMES, so the codename travels in 1-2 chars
+  //      └──────────────── badge number
+  //
+  // The portrait field is optional and usually absent: a portrait derives
+  // from the badge number, so only a customised one costs any bytes.
   //
   // Plain text on purpose. It survives a group chat, a URL fragment and a
   // read-aloud, it is short enough to eyeball, and base64 would only have
@@ -46,7 +50,9 @@
     var parts = [TAG];
     Object.keys(roster).sort().forEach(function (badge) {
       var e = roster[badge];
-      parts.push(badge + '.' + e.o + '.' + e.mask);
+      var row = badge + '.' + e.o + '.' + e.mask;
+      if (e.av !== null && e.av !== undefined) row += '.' + e.av;
+      parts.push(row);
     });
     return parts.join('~');
   }
@@ -70,14 +76,20 @@
     for (var i = 0; i < parts.length; i++) {
       if (!parts[i]) continue;
       var bits = parts[i].split('.');
-      if (bits.length !== 3) return null;
+      if (bits.length !== 3 && bits.length !== 4) return null;
       var badge = bits[0];
       var o = Number(bits[1]);
       var mask = Number(bits[2]);
       if (!/^[0-9]{4}$/.test(badge)) return null;
       if (!isFinite(o) || o < 0 || o > 999) return null;
       if (!isFinite(mask) || mask < 0 || mask > 0xffffff) return null;
-      roster[badge] = { badge: badge, o: o, mask: mask };
+
+      var av = null;
+      if (bits.length === 4) {
+        av = Number(bits[3]);
+        if (!isFinite(av) || av < 0 || av > 0x1ffff) return null;
+      }
+      roster[badge] = { badge: badge, o: o, mask: mask, av: av };
     }
     return roster;
   }
@@ -93,7 +105,7 @@
       Object.keys(src || {}).forEach(function (badge) {
         var e = src[badge];
         if (!out[badge]) {
-          out[badge] = { badge: badge, o: e.o, mask: e.mask };
+          out[badge] = { badge: badge, o: e.o, mask: e.mask, av: e.av };
         } else {
           out[badge].mask = out[badge].mask | e.mask;
           /* Two rosters can only disagree about a codename if two different
@@ -102,6 +114,14 @@
              picking "whichever I saw first" would make merge depend on
              argument order, and then two phones could disagree forever. */
           out[badge].o = Math.min(out[badge].o, e.o);
+          // Same argument as the codename: an order-independent tie-break,
+          // so two phones cannot disagree forever. A null (badge default)
+          // loses to an explicit portrait.
+          if (out[badge].av === null || out[badge].av === undefined) {
+            out[badge].av = e.av;
+          } else if (e.av !== null && e.av !== undefined) {
+            out[badge].av = Math.min(out[badge].av, e.av);
+          }
         }
       });
     });
@@ -131,6 +151,7 @@
       badge: state.badge,
       o: o === -1 ? 0 : o,
       mask: maskFor(state.closed || [], cases),
+      av: (state.avatar === undefined) ? null : state.avatar,
     };
   }
 

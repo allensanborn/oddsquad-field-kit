@@ -57,6 +57,7 @@ win.document = {
 const ctx = vm.createContext(win);
 const here = new URL('.', import.meta.url).pathname;
 vm.runInContext(readFileSync(here + 'cases.js', 'utf8'), ctx, { filename: 'cases.js' });
+vm.runInContext(readFileSync(here + 'avatar.js', 'utf8'), ctx, { filename: 'avatar.js' });
 vm.runInContext(readFileSync(here + 'sync.js', 'utf8'), ctx, { filename: 'sync.js' });
 vm.runInContext(readFileSync(here + 'app.js', 'utf8'), ctx, { filename: 'app.js' });
 
@@ -229,7 +230,8 @@ ok('badge addition is a sane problem for the final case', () => {
 // couple of hand-picked examples.
 
 const SYNC = win.OS_SYNC;
-const norm = (r) => JSON.stringify(Object.keys(r).sort().map((k) => [k, r[k].o, r[k].mask]));
+const norm = (r) => JSON.stringify(Object.keys(r).sort()
+  .map((k) => [k, r[k].o, r[k].mask, r[k].av ?? null]));
 
 // Deterministic PRNG so a failure is reproducible.
 let seed = 12345;
@@ -238,7 +240,9 @@ const randomRoster = () => {
   const r = {};
   for (let i = 0, n = rnd(6); i <= n; i++) {
     const badge = String(1000 + rnd(9000)).replace(/./g, (d) => '13579'[d % 5]);
-    r[badge] = { badge, o: rnd(30), mask: rnd(512) };
+    // A third of agents customise their portrait; the rest ride the badge
+    // default, which is `null` on the wire.
+    r[badge] = { badge, o: rnd(30), mask: rnd(512), av: rnd(3) === 0 ? rnd(131072) : null };
   }
   return r;
 };
@@ -318,7 +322,7 @@ ok('a roster survives being pasted out of a chat or a URL', () => {
 
 ok('junk is rejected rather than half-parsed', () => {
   for (const bad of ['', 'hello', 'OSQ1~nope', 'OSQ2~7351.1.5', 'OSQ1~99.1.5',
-                     'OSQ1~7351.1', 'OSQ1~7351.1.5.9']) {
+                     'OSQ1~7351.1', 'OSQ1~7351.1.5.9.2', 'OSQ1~7351.1.5.999999']) {
     assert.equal(SYNC.decode(bad), null, `accepted "${bad}"`);
   }
 });
@@ -337,6 +341,59 @@ ok('a full party of 20 agents still fits in a pasteable string', () => {
   const blob = SYNC.encode(r);
   assert(blob.length < 400, `roster blob is ${blob.length} chars`);
   console.log(`      (20 agents = ${blob.length} chars)`);
+});
+
+console.log('\npixel portraits');
+
+const AV = win.OS_AVATAR;
+
+ok('portrait params survive pack/unpack', () => {
+  for (let i = 0; i < 500; i++) {
+    const p = AV.fromSeed(i * 7919 + 13);
+    assert.deepEqual(AV.unpack(AV.pack(p)), p, `seed ${i} did not round-trip`);
+  }
+});
+
+ok('a packed portrait fits the 17 bits the wire format allows', () => {
+  let max = 0;
+  for (let i = 0; i < 2000; i++) max = Math.max(max, AV.pack(AV.fromSeed(i)));
+  for (const preset of AV.PRESETS) max = Math.max(max, AV.pack(preset.params));
+  assert(max <= 0x1ffff, `packed portrait reached ${max}, over 17 bits`);
+});
+
+ok('every packed integer decodes to a drawable portrait', () => {
+  // The wire is untrusted, so garbage must clamp rather than index off the
+  // end of a palette and throw mid-render.
+  for (const n of [0, 1, 0x1ffff, 0xffff, 99999, 131071]) {
+    const p = AV.unpack(n);
+    for (const key of ['skin', 'hair', 'style', 'tie', 'jacket']) {
+      assert(Number.isInteger(p[key]) && p[key] >= 0, `${n} gave ${key}=${p[key]}`);
+    }
+    assert(p.style < AV.HAIRSTYLES.length, `${n} gave an unknown hairstyle`);
+  }
+});
+
+ok('the same badge always draws the same face', () => {
+  for (const badge of ['1001', '7351', '9999', '3457']) {
+    assert.deepEqual(AV.fromBadge(badge), AV.fromBadge(badge));
+  }
+});
+
+ok('different badges mostly draw different faces', () => {
+  const seen = new Set();
+  for (let n = 1001; n <= 9999; n += 2) seen.add(AV.pack(AV.fromBadge(String(n))));
+  const ratio = seen.size / 4500;
+  assert(ratio > 0.5, `only ${(ratio * 100).toFixed(0)}% of badges got a distinct portrait`);
+  console.log(`      (${seen.size} distinct portraits across 4500 badges)`);
+});
+
+ok('a customised portrait rides the wire and a default costs nothing', () => {
+  const plain = SYNC.encode({ '7351': { badge: '7351', o: 2, mask: 7, av: null } });
+  const fancy = SYNC.encode({ '7351': { badge: '7351', o: 2, mask: 7, av: 9042 } });
+  assert.equal(plain, 'OSQ1~7351.2.7');
+  assert.equal(fancy, 'OSQ1~7351.2.7.9042');
+  assert.equal(SYNC.decode(fancy)['7351'].av, 9042);
+  assert.equal(SYNC.decode(plain)['7351'].av, null);
 });
 
 console.log('\nlocal entry');
