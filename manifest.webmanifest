@@ -1,0 +1,14 @@
+{
+  "name": "Odd Squad Field Kit",
+  "short_name": "Odd Squad",
+  "description": "Official field kit for junior agents of Precinct 13579.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d111a",
+  "theme_color": "#12161f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

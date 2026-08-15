@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Odd Squad">
+  <rect width="512" height="512" fill="#0d111a"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="#f5b921" stroke-width="38"/>
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#f5b921" stroke-width="8" opacity="0.35"/>
+</svg>

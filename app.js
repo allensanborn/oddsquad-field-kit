@@ -1,0 +1,854 @@
+/* Odd Squad Field Kit.
+   No backend, no network calls, no dependencies. All state is a single
+   localStorage blob so the kit keeps working in airplane mode, which is
+   roughly the connectivity you should expect at a kid's birthday party. */
+
+(function () {
+  'use strict';
+
+  var DATA = window.OS_DATA;
+  var CASES = DATA.CASES;
+  var GADGETS = DATA.GADGETS;
+  var RANKS = DATA.RANKS;
+
+  var STORE_KEY = 'oddsquad.fieldkit.v1';
+  var $ = function (id) { return document.getElementById(id); };
+
+  // ── State ──────────────────────────────────────────────────────────
+
+  var state = load();
+  var current = null;   // the case being worked, plus its scratch answer
+  var pendingTube = null;
+
+  function blank() {
+    return {
+      v: 1, realName: '', codename: '', badge: '',
+      closed: [], gadgets: [], partner: null,
+    };
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORE_KEY);
+      if (!raw) return blank();
+      var s = JSON.parse(raw);
+      // Guard against a half-written or older blob rather than crashing on it.
+      if (!s || s.v !== 1 || !s.badge) return blank();
+      s.closed = s.closed || [];
+      s.gadgets = s.gadgets || [];
+      return s;
+    } catch (e) { return blank(); }
+  }
+
+  function save() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
+    catch (e) { /* private mode: the kit still works, it just forgets */ }
+  }
+
+  // ── Identity ───────────────────────────────────────────────────────
+
+  // Same name always produces the same agent, so a kid who reloads the
+  // page mid-party does not come back as a stranger.
+  // Normalize before hashing, never after, or "Ruby" and " Ruby " end up
+  // with different badge numbers and their partner pairing quietly fails.
+  function normalizeName(str) {
+    return String(str).trim().toLowerCase().replace(/\s+/g, ' ');
+  }
+
+  function hashName(str) {
+    var h = 2166136261;
+    for (var i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = (h * 16777619) >>> 0;
+    }
+    return h;
+  }
+
+  function makeCodename(name) {
+    var list = DATA.O_NAMES;
+    return list[hashName(normalizeName(name)) % list.length];
+  }
+
+  /* Badges are odd numbers, because Precinct 13579.
+   *
+   * Every digit being odd would look tidier, but that is only 5^4 = 625
+   * badges, and at a 20-kid party the birthday paradox makes a collision
+   * about 27% likely — two agents sharing a badge would merge into one
+   * roster row and confuse partner pairing. Any odd 4-digit number gives
+   * 4500 badges and drops that to roughly 4%, while still being four
+   * digits a child can read aloud and add up. */
+  function makeBadge(name) {
+    var h = hashName(normalizeName(name) + '#badge');
+    return String(1001 + (h % 4500) * 2);
+  }
+
+  function rankFor(n) {
+    var name = RANKS[0].name;
+    for (var i = 0; i < RANKS.length; i++) if (n >= RANKS[i].at) name = RANKS[i].name;
+    return name;
+  }
+
+  function hasGadget(id) { return state.gadgets.indexOf(id) !== -1; }
+  function gadgetById(id) {
+    for (var i = 0; i < GADGETS.length; i++) if (GADGETS[i].id === id) return GADGETS[i];
+    return null;
+  }
+
+  // ── Screens ────────────────────────────────────────────────────────
+
+  var screens = ['swearin', 'hq', 'case', 'gadgets', 'tube', 'squad', 'badge', 'detector'];
+
+  function show(name) {
+    screens.forEach(function (s) {
+      var el = document.querySelector('[data-screen="' + s + '"]');
+      if (el) el.hidden = (s !== name);
+    });
+    $('tabbar').hidden = (name === 'swearin');
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+      if (t.dataset.goto === name) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    });
+    window.scrollTo(0, 0);
+  }
+
+  // ── Swear-in ───────────────────────────────────────────────────────
+
+  $('btn-swearin').addEventListener('click', function () {
+    var name = $('recruit-name').value.trim();
+    if (!name) { $('recruit-name').focus(); return; }
+    state = blank();
+    state.realName = name;
+    state.codename = makeCodename(name);
+    state.badge = makeBadge(name);
+    save();
+    overlay('🎖️', 'Agent ' + state.codename,
+      'Badge 13579-' + state.badge + '. You are sworn in. Ms. O has a case for you already, because Ms. O always has a case for you already.',
+      function () { renderAll(); show('hq'); });
+  });
+
+  $('recruit-name').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') $('btn-swearin').click();
+  });
+
+  // ── HQ ─────────────────────────────────────────────────────────────
+
+  function renderHQ() {
+    var done = state.closed.length;
+    $('hq-name').textContent = 'Agent ' + state.codename;
+    $('hq-rank').textContent = rankFor(done);
+    $('hq-count').textContent = done + ' of ' + CASES.length;
+    $('hq-progress').style.width = Math.round((done / CASES.length) * 100) + '%';
+
+    $('hq-msg').textContent =
+      done === 0 ? 'Take a case. Any case. I have juice boxes to drink.'
+      : done < CASES.length ? 'Good work. Now do it ' + (CASES.length - done) + ' more times.'
+      : 'Every case closed. I am impressed, and I am never impressed.';
+
+    var list = $('case-list');
+    list.innerHTML = '';
+    var nextIdx = CASES.length;
+    for (var i = 0; i < CASES.length; i++) {
+      if (state.closed.indexOf(CASES[i].id) === -1) { nextIdx = i; break; }
+    }
+
+    CASES.forEach(function (c, i) {
+      var isDone = state.closed.indexOf(c.id) !== -1;
+      var li = document.createElement('li');
+      var btn = document.createElement('button');
+      btn.className = 'case-row' + (isDone ? ' is-done' : '') + (i === nextIdx ? ' is-next' : '');
+      btn.innerHTML =
+        '<span class="case-mark">' + (isDone ? '✓' : (i + 1)) + '</span>' +
+        '<span><span class="case-row-title"></span><br>' +
+        '<span class="case-row-sub"></span></span>';
+      btn.querySelector('.case-row-title').textContent = c.title;
+      btn.querySelector('.case-row-sub').textContent =
+        'CASE ' + c.number + (isDone ? ' · closed' : '');
+      btn.addEventListener('click', function () { openCase(c); });
+      li.appendChild(btn);
+      list.appendChild(li);
+    });
+  }
+
+  // ── Case screen ────────────────────────────────────────────────────
+
+  function openCase(c) {
+    current = { def: c, picked: [], typed: '', order: [] };
+    $('case-no').textContent = 'CASE ' + c.number;
+    $('case-title').textContent = c.title;
+    $('case-dispatch').textContent = c.dispatch;
+    $('hint-text').hidden = true;
+    $('verdict').hidden = true;
+    $('btn-check').disabled = false;
+
+    var art = $('case-art');
+    if (c.art) {
+      art.hidden = false;
+      art.textContent = c.art;
+      // Word-y evidence reads better left aligned at body size than as art.
+      art.className = 'case-art' + (/[a-z]{3}/i.test(c.art) ? ' is-text' : '');
+    } else {
+      art.hidden = true;
+    }
+
+    $('case-prompt').textContent = c.prompt || '';
+    renderBody(c);
+    show('case');
+  }
+
+  function renderBody(c) {
+    var body = $('case-body');
+    body.innerHTML = '';
+    var kind = c.kind;
+
+    if (kind === 'choice' || kind === 'multi') {
+      var grid = document.createElement('div');
+      var wide = c.options.some(function (o) { return String(o).length > 3; });
+      grid.className = 'opt-grid' + (wide ? ' opt-wide' : '');
+      c.options.forEach(function (opt) {
+        var b = document.createElement('button');
+        b.className = 'opt';
+        b.type = 'button';
+        b.textContent = String(opt);
+        b.setAttribute('aria-pressed', 'false');
+        b.addEventListener('click', function () {
+          if (kind === 'choice') {
+            current.picked = [opt];
+            Array.prototype.forEach.call(grid.children, function (x) {
+              x.setAttribute('aria-pressed', 'false');
+            });
+            b.setAttribute('aria-pressed', 'true');
+          } else {
+            var at = current.picked.indexOf(opt);
+            if (at === -1) { current.picked.push(opt); b.setAttribute('aria-pressed', 'true'); }
+            else { current.picked.splice(at, 1); b.setAttribute('aria-pressed', 'false'); }
+          }
+        });
+        grid.appendChild(b);
+      });
+      body.appendChild(grid);
+      return;
+    }
+
+    if (kind === 'number' || kind === 'partner') {
+      if (kind === 'partner' && !state.partner) { renderPartnerNeeded(body); return; }
+      if (kind === 'partner') {
+        $('case-prompt').textContent =
+          'Your badge ' + state.badge + ' + your partner\'s badge ' + state.partner + ' = ?';
+      }
+      var readout = document.createElement('div');
+      readout.className = 'readout';
+      readout.id = 'readout';
+      body.appendChild(readout);
+
+      var pad = document.createElement('div');
+      pad.className = 'keypad';
+      ['1','2','3','4','5','6','7','8','9','clear','0','⌫'].forEach(function (k) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'key' + (/[0-9]/.test(k) ? '' : ' key-fn');
+        b.textContent = k;
+        b.addEventListener('click', function () {
+          if (k === 'clear') current.typed = '';
+          else if (k === '⌫') current.typed = current.typed.slice(0, -1);
+          else if (current.typed.length < 6) current.typed += k;
+          readout.textContent = current.typed;
+        });
+        pad.appendChild(b);
+      });
+      body.appendChild(pad);
+      return;
+    }
+
+    if (kind === 'order') {
+      var tray = document.createElement('div');
+      tray.className = 'order-tray';
+      var row = document.createElement('div');
+      row.className = 'chip-row';
+      body.appendChild(tray);
+      body.appendChild(row);
+
+      var pool = c.options.slice();
+      pool.forEach(function (val, idx) {
+        var chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'chip';
+        chip.textContent = String(val);
+        chip.addEventListener('click', function () {
+          current.order.push({ val: val, idx: idx });
+          chip.classList.add('is-used');
+          redrawTray();
+        });
+        row.appendChild(chip);
+      });
+
+      function redrawTray() {
+        tray.innerHTML = '';
+        current.order.forEach(function (entry, i) {
+          var t = document.createElement('button');
+          t.type = 'button';
+          t.className = 'chip in-tray';
+          t.textContent = String(entry.val);
+          t.addEventListener('click', function () {
+            current.order.splice(i, 1);
+            row.children[entry.idx].classList.remove('is-used');
+            redrawTray();
+          });
+          tray.appendChild(t);
+        });
+      }
+    }
+  }
+
+  // A kid without a partner must never hit a dead end at the last case,
+  // so Ms. O will lend one out.
+  function renderPartnerNeeded(body) {
+    $('case-prompt').textContent = 'You need a partner before you can close this one.';
+    var wrap = document.createElement('div');
+
+    var go = document.createElement('button');
+    go.className = 'btn btn-primary btn-block';
+    go.textContent = 'Go partner up in the tubes';
+    go.addEventListener('click', function () { show('tube'); });
+
+    var lend = document.createElement('button');
+    lend.className = 'btn btn-ghost btn-block';
+    lend.textContent = 'Borrow a partner from Ms. O';
+    lend.addEventListener('click', function () {
+      state.partner = makeBadge('MsO-loaner-' + state.badge + '-' + state.closed.length);
+      save();
+      renderAll();
+      openCase(current.def);
+    });
+
+    wrap.appendChild(go);
+    wrap.appendChild(lend);
+    body.appendChild(wrap);
+    $('btn-check').disabled = true;
+  }
+
+  $('case-back').addEventListener('click', function () { renderAll(); show('hq'); });
+
+  $('btn-hint').addEventListener('click', function () {
+    $('hint-text').textContent = '“' + current.def.hint + '” — Ms. O';
+    $('hint-text').hidden = false;
+  });
+
+  $('btn-check').addEventListener('click', function () {
+    var c = current.def;
+    var right = false;
+
+    if (c.kind === 'choice') {
+      right = current.picked.length === 1 && current.picked[0] === c.answer;
+    } else if (c.kind === 'multi') {
+      var want = c.answer.slice().sort().join(',');
+      var got = current.picked.slice().sort().join(',');
+      right = want === got && current.picked.length > 0;
+    } else if (c.kind === 'number') {
+      right = current.typed !== '' && Number(current.typed) === c.answer;
+    } else if (c.kind === 'partner') {
+      right = current.typed !== '' &&
+              Number(current.typed) === (Number(state.badge) + Number(state.partner));
+    } else if (c.kind === 'order') {
+      right = current.order.length === c.answer.length &&
+              current.order.every(function (e, i) { return e.val === c.answer[i]; });
+    }
+
+    var v = $('verdict');
+    v.hidden = false;
+    if (!right) {
+      v.className = 'verdict is-bad';
+      v.textContent = missMessage(c.kind);
+      return;
+    }
+
+    v.className = 'verdict is-good';
+    v.textContent = 'Case closed.';
+    closeCase(c);
+  });
+
+  function missMessage(kind) {
+    if (kind === 'multi') return 'Not quite. Check every tile — some odd ones may still be unpicked.';
+    if (kind === 'order') return 'Not quite. Tap a number in the tray to take it back out and try again.';
+    return 'Not quite. Try again, or ask Ms. O for a hint.';
+  }
+
+  function closeCase(c) {
+    if (state.closed.indexOf(c.id) !== -1) {
+      renderAll();
+      overlay('✅', 'Case closed again', 'This one was already in the file, but Ms. O appreciates the thoroughness.',
+        function () { renderAll(); show('hq'); });
+      return;
+    }
+
+    state.closed.push(c.id);
+    var beforeRank = rankFor(state.closed.length - 1);
+    var afterRank = rankFor(state.closed.length);
+    var g = gadgetById(c.gadget);
+    var gotGadget = g && !hasGadget(g.id);
+    if (gotGadget) state.gadgets.push(g.id);
+    save();
+    renderAll();
+
+    var lines = [];
+    if (gotGadget) lines.push('The lab issued you the ' + g.name + ' ' + g.emoji + '.');
+    if (afterRank !== beforeRank) lines.push('You have been promoted to ' + afterRank + '.');
+    if (state.closed.length === CASES.length) {
+      overlay('🏆', 'All cases closed',
+        'Agent ' + state.codename + ', every file in Precinct 13579 is shut. ' +
+        (lines.join(' ') || '') + ' Ms. O is giving you her juice box. She has never done that for anyone.',
+        function () { renderAll(); show('badge'); });
+    } else {
+      overlay(gotGadget ? g.emoji : '✅', 'Case closed',
+        lines.join(' ') || 'Filed away. Next case.',
+        function () { renderAll(); show('hq'); });
+    }
+  }
+
+  // ── Gadgets ────────────────────────────────────────────────────────
+
+  function renderGadgets() {
+    fillGadgetList($('gadget-list'), false);
+    fillGadgetList($('send-list'), true);
+  }
+
+  function fillGadgetList(list, sendable) {
+    list.innerHTML = '';
+    if (!state.gadgets.length) {
+      var li = document.createElement('li');
+      li.className = 'gadget-empty';
+      li.textContent = sendable
+        ? 'Nothing to send yet. Close a case to earn a gadget.'
+        : 'The drawer is empty. Close a case and the lab will issue you something.';
+      list.appendChild(li);
+      return;
+    }
+    state.gadgets.forEach(function (id) {
+      var g = gadgetById(id);
+      if (!g) return;
+      var li = document.createElement('li');
+      li.className = 'gadget-card';
+      li.innerHTML =
+        '<span class="gadget-emoji"></span>' +
+        '<span><span class="gadget-name"></span>' +
+        '<br><span class="gadget-desc"></span>' +
+        (sendable ? '<br><span class="gadget-send-cue">tap to send through a tube →</span>' : '') +
+        '</span>';
+      li.querySelector('.gadget-emoji').textContent = g.emoji;
+      li.querySelector('.gadget-name').textContent = g.name;
+      li.querySelector('.gadget-desc').textContent = g.desc;
+      if (sendable) li.addEventListener('click', function () { startTube(g); });
+      list.appendChild(li);
+    });
+  }
+
+  // ── Tubes: the phone-to-phone bit ──────────────────────────────────
+
+  /* A tube code carries one gadget between two phones with no network at
+     all: one kid reads four characters out loud, the other types them in.
+     Char 0 is the gadget, chars 1-2 are noise so codes look different
+     each time, char 3 is a checksum so typos bounce instead of handing
+     over the wrong gadget. Guessable on purpose — a party is not a
+     threat model, and a kid who cracks it has earned the gadget. */
+
+  var ALPHA = '23456789ACDEFGHJKLMNPQRSTUVWXYZ';
+
+  function makeTubeCode(gadgetIndex) {
+    var a = gadgetIndex % ALPHA.length;
+    var b = Math.floor(Math.random() * ALPHA.length);
+    var c = Math.floor(Math.random() * ALPHA.length);
+    var sum = (a + b + c) % ALPHA.length;
+    return 'O-' + ALPHA[a] + ALPHA[b] + ALPHA[c] + ALPHA[sum];
+  }
+
+  function readTubeCode(raw) {
+    var s = String(raw).toUpperCase().replace(/[^0-9A-Z]/g, '');
+    if (s.charAt(0) === 'O') s = s.slice(1);     // tolerate the "O-" prefix
+    if (s.length !== 4) return null;
+    var idx = [];
+    for (var i = 0; i < 4; i++) {
+      var at = ALPHA.indexOf(s.charAt(i));
+      if (at === -1) return null;
+      idx.push(at);
+    }
+    if ((idx[0] + idx[1] + idx[2]) % ALPHA.length !== idx[3]) return null;
+    if (idx[0] >= GADGETS.length) return null;
+    return GADGETS[idx[0]];
+  }
+
+  function startTube(g) {
+    var index = GADGETS.indexOf(g);
+    pendingTube = { gadget: g, code: makeTubeCode(index) };
+    $('ticket-code').textContent = pendingTube.code;
+    $('ticket-item').textContent = 'Sending: ' + g.name + ' ' + g.emoji;
+    $('tube-ticket').hidden = false;
+    $('tube-ticket').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  $('btn-ticket-cancel').addEventListener('click', function () {
+    pendingTube = null;
+    $('tube-ticket').hidden = true;
+  });
+
+  $('btn-ticket-confirm').addEventListener('click', function () {
+    if (!pendingTube) return;
+    var at = state.gadgets.indexOf(pendingTube.gadget.id);
+    if (at !== -1) state.gadgets.splice(at, 1);
+    var sent = pendingTube.gadget;
+    pendingTube = null;
+    $('tube-ticket').hidden = true;
+    save();
+    renderAll();
+    overlay('🛝', 'Down the tube',
+      'The ' + sent.name + ' left your drawer. It belongs to the other agent now.',
+      null);
+  });
+
+  $('btn-receive').addEventListener('click', function () {
+    var out = $('receive-verdict');
+    out.hidden = false;
+    var g = readTubeCode($('receive-input').value);
+    if (!g) {
+      out.className = 'verdict is-bad';
+      out.textContent = 'The tube jammed. Check the code and try again.';
+      return;
+    }
+    if (hasGadget(g.id)) {
+      out.className = 'verdict is-bad';
+      out.textContent = 'You already own a ' + g.name + '. The tube spat it back.';
+      return;
+    }
+    state.gadgets.push(g.id);
+    save();
+    renderAll();
+    $('receive-input').value = '';
+    out.className = 'verdict is-good';
+    out.textContent = 'Received: ' + g.name + ' ' + g.emoji;
+  });
+
+  $('btn-partner').addEventListener('click', function () {
+    var out = $('partner-verdict');
+    out.hidden = false;
+    var val = $('partner-input').value.replace(/\D/g, '');
+    if (val.length !== 4) {
+      out.className = 'verdict is-bad';
+      out.textContent = 'A badge number is exactly 4 digits.';
+      return;
+    }
+    if (val === state.badge) {
+      out.className = 'verdict is-bad';
+      out.textContent = 'That is your own badge. You cannot partner with yourself, agent.';
+      return;
+    }
+    state.partner = val;
+    save();
+    renderAll();
+    out.className = 'verdict is-good';
+    out.textContent = 'Partnered with Agent ' + val + '. Have them do the same with your number.';
+  });
+
+  function renderTube() {
+    $('tube-mybadge').textContent = state.badge;
+  }
+
+  // ── Squad roster ───────────────────────────────────────────────────
+
+  var SYNC = window.OS_SYNC;
+  var roster = SYNC.loadRoster();
+
+  /* Your own row is always taken from local state rather than merged in
+     from a roster file. Everyone else's is a union, which can only ever
+     add cases. So a roster you receive can advance your friends but never
+     rewrite you, and a mangled paste cannot cost anybody progress. */
+  function currentRoster() {
+    var mine = SYNC.localEntry(state, CASES, DATA.O_NAMES);
+    var out = SYNC.merge(roster, {});
+    if (mine) out[mine.badge] = mine;
+    return out;
+  }
+
+  function ingestRoster(incoming) {
+    var before = JSON.stringify(roster);
+    roster = SYNC.merge(roster, incoming);
+    var mine = SYNC.localEntry(state, CASES, DATA.O_NAMES);
+    if (mine) delete roster[mine.badge];   // never store a stale copy of me
+    SYNC.saveRoster(roster);
+    return JSON.stringify(roster) !== before;
+  }
+
+  function renderSquad() {
+    var all = currentRoster();
+    var mine = SYNC.localEntry(state, CASES, DATA.O_NAMES);
+    var rows = Object.keys(all).map(function (b) {
+      var e = all[b];
+      return {
+        badge: b,
+        codename: DATA.O_NAMES[e.o] || 'Agent',
+        closed: SYNC.countBits(e.mask),
+        isMe: !!mine && b === mine.badge,
+      };
+    });
+
+    rows.sort(function (x, y) {
+      if (y.closed !== x.closed) return y.closed - x.closed;
+      return x.badge.localeCompare(y.badge);
+    });
+
+    var list = $('roster');
+    list.innerHTML = '';
+
+    if (!rows.length) {
+      var empty = document.createElement('li');
+      empty.className = 'gadget-empty';
+      empty.textContent = 'Just you so far. Merge a squad file to see the others.';
+      list.appendChild(empty);
+      return;
+    }
+
+    var medals = ['🥇', '🥈', '🥉'];
+    rows.forEach(function (r, i) {
+      var li = document.createElement('li');
+      li.className = 'roster-row' + (r.isMe ? ' is-me' : '');
+      li.innerHTML =
+        '<span class="roster-place"></span>' +
+        '<span class="roster-who"><span class="roster-name"></span>' +
+        '<br><span class="roster-badge"></span></span>' +
+        '<span class="roster-score"></span>';
+      li.querySelector('.roster-place').textContent = medals[i] || String(i + 1);
+      li.querySelector('.roster-name').textContent =
+        'Agent ' + r.codename + (r.isMe ? ' (you)' : '');
+      li.querySelector('.roster-badge').textContent = '13579-' + r.badge;
+      li.querySelector('.roster-score').textContent = r.closed + '/' + CASES.length;
+      list.appendChild(li);
+    });
+  }
+
+  function updateSyncDot() {
+    var dot = $('sync-dot');
+    var on = navigator.onLine !== false;
+    dot.textContent = on ? '●' : '○';
+    dot.className = 'sync-dot' + (on ? ' is-on' : '');
+    dot.title = on ? 'online — sharing will work' : 'offline — save the file and merge later';
+  }
+
+  window.addEventListener('online', updateSyncDot);
+  window.addEventListener('offline', updateSyncDot);
+
+  $('btn-roster-copy').addEventListener('click', function () {
+    var blob = SYNC.encode(currentRoster());
+    var out = $('roster-copy-verdict');
+    out.hidden = false;
+
+    $('roster-out').hidden = false;
+    $('roster-out').value = blob;
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(blob).then(function () {
+        out.className = 'verdict is-good';
+        out.textContent = 'Copied. Paste it into a chat, or hand the phone over.';
+      }).catch(function () {
+        out.className = 'verdict is-good';
+        out.textContent = 'Select the text above and copy it.';
+      });
+    } else {
+      out.className = 'verdict is-good';
+      out.textContent = 'Select the text above and copy it.';
+    }
+  });
+
+  if (navigator.share) {
+    $('btn-roster-share').hidden = false;
+    $('btn-roster-share').addEventListener('click', function () {
+      navigator.share({
+        title: 'Odd Squad roster',
+        text: SYNC.encode(currentRoster()),
+      }).catch(function () {});
+    });
+  }
+
+  $('btn-roster-merge').addEventListener('click', function () {
+    var out = $('roster-merge-verdict');
+    out.hidden = false;
+    var incoming = SYNC.decode($('roster-in').value);
+    if (!incoming) {
+      out.className = 'verdict is-bad';
+      out.textContent = 'That does not look like a squad file. It starts with ' + SYNC.TAG + '.';
+      return;
+    }
+    var changed = ingestRoster(incoming);
+    $('roster-in').value = '';
+    renderAll();
+    var n = Object.keys(incoming).length;
+    out.className = 'verdict is-good';
+    out.textContent = changed
+      ? 'Merged ' + n + ' agent' + (n === 1 ? '' : 's') + ' into the roster.'
+      : 'Already had all of that. Nothing changed, which is how it should be.';
+  });
+
+  // A roster can also arrive as a link, so sharing works through any app
+  // that only passes URLs around.
+  function importFromUrl() {
+    var frag = location.hash ? location.hash.slice(1) : '';
+    if (frag.indexOf(SYNC.TAG) === -1) return;
+    var incoming = SYNC.decode(decodeURIComponent(frag));
+    if (!incoming) return;
+    ingestRoster(incoming);
+    try { history.replaceState(null, '', location.pathname + location.search); }
+    catch (e) { location.hash = ''; }
+  }
+
+  // ── Badge ──────────────────────────────────────────────────────────
+
+  function renderBadge() {
+    $('badge-codename').textContent = 'Agent ' + state.codename;
+    $('badge-realname').textContent = 'also known as ' + state.realName;
+    $('badge-rank').textContent = rankFor(state.closed.length);
+    $('badge-number').textContent = '13579-' + state.badge;
+    $('badge-partner').textContent = state.partner ? 'Agent ' + state.partner : 'unassigned';
+    $('badge-cases').textContent = state.closed.length + ' / ' + CASES.length;
+
+    var stamps = $('badge-stamps');
+    stamps.innerHTML = '';
+    CASES.forEach(function (c, i) {
+      var d = document.createElement('span');
+      var earned = state.closed.indexOf(c.id) !== -1;
+      d.className = 'stamp' + (earned ? ' is-earned' : '');
+      d.textContent = earned ? '★' : (i + 1);
+      d.title = c.title;
+      stamps.appendChild(d);
+    });
+  }
+
+  $('btn-reset').addEventListener('click', function () {
+    if (!window.confirm('Turn in your badge and wipe this agent?')) return;
+    state = blank();
+    save();
+    $('recruit-name').value = '';
+    show('swearin');
+  });
+
+  // ── Oddness detector ───────────────────────────────────────────────
+
+  var oddness = 0;
+  var motionOn = false;
+
+  function bumpOddness(amount) {
+    if (oddness >= 100) return;
+    oddness = Math.min(100, oddness + amount);
+    $('meter-fill').style.width = oddness + '%';
+    $('meter-read').textContent = Math.round(oddness) + '% odd';
+    if (oddness >= 100) {
+      var list = DATA.ODD_FINDINGS;
+      var f = $('detector-finding');
+      f.textContent = '⚠️ ' + list[Math.floor(Math.random() * list.length)];
+      f.hidden = false;
+      if (navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 120]);
+    }
+  }
+
+  function resetDetector() {
+    oddness = 0;
+    $('meter-fill').style.width = '0%';
+    $('meter-read').textContent = '0% odd';
+    $('detector-finding').hidden = true;
+  }
+
+  function onMotion(e) {
+    var a = e.accelerationIncludingGravity || e.acceleration;
+    if (!a) return;
+    var mag = Math.abs(a.x || 0) + Math.abs(a.y || 0) + Math.abs(a.z || 0);
+    // Gravity alone reads ~10, so only count a real shake.
+    if (mag > 18) bumpOddness(3);
+  }
+
+  // iOS needs an explicit permission grant, and it must come from a tap.
+  function enableMotion() {
+    if (motionOn) return;
+    var DME = window.DeviceMotionEvent;
+    if (!DME) return;
+    if (typeof DME.requestPermission === 'function') {
+      DME.requestPermission().then(function (res) {
+        if (res === 'granted') {
+          window.addEventListener('devicemotion', onMotion);
+          motionOn = true;
+        }
+      }).catch(function () { /* tapping still works */ });
+    } else {
+      window.addEventListener('devicemotion', onMotion);
+      motionOn = true;
+    }
+  }
+
+  $('btn-detector').addEventListener('click', function () {
+    resetDetector();
+    show('detector');
+  });
+  $('detector-back').addEventListener('click', function () { show('badge'); });
+  $('btn-shake').addEventListener('click', function () {
+    enableMotion();
+    if (oddness >= 100) { resetDetector(); return; }
+    bumpOddness(9);
+  });
+
+  // ── Wiring ─────────────────────────────────────────────────────────
+
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) {
+    t.addEventListener('click', function () {
+      renderAll();
+      show(t.dataset.goto);
+    });
+  });
+
+  function overlay(emoji, title, body, onClose) {
+    $('overlay-emoji').textContent = emoji;
+    $('overlay-title').textContent = title;
+    $('overlay-body').textContent = body || '';
+    $('overlay').hidden = false;
+    $('overlay-close').onclick = function () {
+      $('overlay').hidden = true;
+      if (onClose) onClose();
+    };
+  }
+
+  function renderAll() {
+    renderHQ();
+    renderGadgets();
+    renderTube();
+    renderSquad();
+    renderBadge();
+    updateSyncDot();
+  }
+
+  /* Small debug surface. Handy mid-party ("give this agent every gadget",
+     "what code sends the juice box?") and it is what the test suite drives. */
+  window.__oddsquad = {
+    get state() { return state; },
+    makeBadge: makeBadge, makeCodename: makeCodename, rankFor: rankFor,
+    makeTubeCode: makeTubeCode, readTubeCode: readTubeCode,
+    gadgets: GADGETS, cases: CASES,
+    get roster() { return currentRoster(); },
+    exportRoster: function () { return SYNC.encode(currentRoster()); },
+    importRoster: function (str) {
+      var r = SYNC.decode(str);
+      if (!r) return false;
+      ingestRoster(r); renderAll(); return true;
+    },
+    grantAll: function () {
+      state.gadgets = GADGETS.map(function (g) { return g.id; });
+      state.closed = CASES.map(function (c) { return c.id; });
+      save(); renderAll(); show('badge');
+    },
+    save: save,
+  };
+
+  importFromUrl();
+
+  if (state.badge) { renderAll(); show('hq'); }
+  else { show('swearin'); }
+
+  // Service workers need a real origin, so skip it on a file:// copy.
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
