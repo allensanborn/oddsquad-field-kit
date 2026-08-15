@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 function makeEl() {
   const kids = new Map();
   const el = {
-    textContent: '', innerHTML: '', value: '', hidden: false,
+    textContent: '', value: '', hidden: false,
     className: '', title: '', id: '', disabled: false,
     style: {}, dataset: {}, children: [],
     classList: { add() {}, remove() {}, contains: () => false },
@@ -24,8 +24,23 @@ function makeEl() {
     focus() {}, scrollIntoView() {},
     querySelector(sel) { if (!kids.has(sel)) kids.set(sel, makeEl()); return kids.get(sel); },
     querySelectorAll: () => [],
+    // Portraits draw on every renderAll, so a canvas has to answer.
+    getContext: () => ({
+      imageSmoothingEnabled: false,
+      fillStyle: '', clearRect() {}, fillRect() {},
+    }),
+    toDataURL: () => 'data:,',
+    click_() { (el._on.click || []).forEach((f) => f({})); },
     _on: {},
   };
+  let html = '';
+  Object.defineProperty(el, 'innerHTML', {
+    get: () => html,
+    // The app clears containers with innerHTML = '' before re-rendering.
+    // If the stub keeps the old children, every render doubles them up and
+    // the test walks stale nodes.
+    set(v) { html = v; if (v === '') el.children.length = 0; },
+  });
   return el;
 }
 
@@ -110,6 +125,87 @@ ok('every case has a hint and a dispatch', () => {
     assert(c.hint && c.hint.length > 10, `${c.id} has no usable hint`);
     assert(c.dispatch && c.dispatch.length > 10, `${c.id} has no dispatch`);
   }
+});
+
+/* The art is the only instruction a pre-reader gets, so when it ends in a
+   ❓ that ❓ has to be the answer — not an intermediate step. c6 originally
+   showed "🥪 → 🥪🥪 → ❓", which under its own rule reads as 4 while the
+   accepted answer was 16. These two checks encode the convention that every
+   other case already followed. */
+
+// '🥪🥪' -> 2, '12' -> 12, '🔺' -> '🔺'
+function artValue(tok) {
+  if (/^-?\d+$/.test(tok)) return Number(tok);
+  const chars = Array.from(tok);
+  if (chars.length > 1 && chars.every((c) => c === chars[0])) return chars.length;
+  return tok;
+}
+
+function artTokens(art) {
+  return String(art).split(/→|\s+/).map((t) => t.trim()).filter(Boolean);
+}
+
+ok('a ❓ in the art is always the last thing shown', () => {
+  for (const c of CASES.filter((x) => x.art && x.art.includes('❓'))) {
+    const toks = artTokens(c.art);
+    assert.equal(toks[toks.length - 1], '❓',
+      `${c.id}: ❓ is not the final token of "${c.art}"`);
+    assert.equal(toks.filter((t) => t === '❓').length, 1,
+      `${c.id}: more than one ❓, so it cannot mark a single answer`);
+  }
+});
+
+ok('the art sequence actually continues into the stated answer', () => {
+  for (const c of CASES.filter((x) => x.art && x.art.includes('❓'))) {
+    const shown = artTokens(c.art).slice(0, -1).map(artValue);
+
+    if (typeof c.answer === 'number') {
+      assert(shown.length >= 2 && shown.every((v) => typeof v === 'number'),
+        `${c.id}: numeric answer but the art is not a numeric sequence`);
+
+      const diffs = shown.slice(1).map((v, i) => v - shown[i]);
+      const ratios = shown.slice(1).map((v, i) => v / shown[i]);
+      const same = (xs) => xs.every((x) => x === xs[0]);
+
+      const arithmetic = same(diffs) ? shown[shown.length - 1] + diffs[0] : null;
+      const geometric = same(ratios) ? shown[shown.length - 1] * ratios[0] : null;
+
+      assert(c.answer === arithmetic || c.answer === geometric,
+        `${c.id}: art "${c.art}" continues to ` +
+        `${arithmetic ?? 'n/a'} (adding) or ${geometric ?? 'n/a'} (multiplying), ` +
+        `but the answer is ${c.answer}`);
+    } else {
+      // A repeating pattern: the answer is whatever one period back shows.
+      let period = 0;
+      for (let p = 1; p <= shown.length / 2; p++) {
+        if (shown.every((v, i) => i < p || v === shown[i - p])) { period = p; break; }
+      }
+      assert(period > 0, `${c.id}: art "${c.art}" has no repeating period`);
+      assert.equal(c.answer, shown[shown.length - period],
+        `${c.id}: the pattern predicts ${shown[shown.length - period]}, not ${c.answer}`);
+    }
+  }
+});
+
+ok('the doubling case really doubles, and the zap count matches', () => {
+  const c = CASES.find((x) => x.id === 'c6');
+  const shown = artTokens(c.art).slice(0, -1).map(Number);
+
+  assert.deepEqual(shown, [1, 2, 4, 8], 'the visible chain is not 1, 2, 4, 8');
+  shown.slice(1).forEach((v, i) => {
+    assert.equal(v, shown[i] * 2, `${shown[i]} -> ${v} is not a doubling`);
+  });
+  assert.equal(c.answer, shown[shown.length - 1] * 2);
+  assert.equal(c.answer, Math.pow(2, 4), 'four doublings from 1 should be 16');
+
+  // "the 4th zap" in the prompt has to be the same 4 as the maths.
+  const stated = Number((c.prompt.match(/(\d+)/) || [])[1]);
+  assert.equal(Math.log2(c.answer / shown[0]), stated,
+    `prompt says zap ${stated} but the answer is ${Math.log2(c.answer / shown[0])} doublings in`);
+
+  // The hint must not trail off mid-sequence the way the old one did.
+  assert(!/\d\s*,\s*\d.*…/.test(c.hint),
+    'the hint enumerates a sequence and trails off, which invites an off-by-one');
 });
 
 console.log('\nidentity');
@@ -246,6 +342,156 @@ const randomRoster = () => {
   }
   return r;
 };
+
+/* Everything above checks the case DATA. None of it proved the app would
+   actually accept a correct answer, which is the failure a child would hit
+   first. These drive the real widgets and the real check handler. */
+
+console.log('\ncase solving (drives the real answer checker)');
+
+const fire = (el) => (el._on.click || []).forEach((f) => f({}));
+const el = (id) => byId.get(id);
+
+function closeOverlay() {
+  const btn = el('overlay-close');
+  if (btn && typeof btn.onclick === 'function') btn.onclick();
+}
+
+function swearIn(name) {
+  el('recruit-name').value = name;
+  fire(el('btn-swearin'));
+  closeOverlay();
+}
+
+function openCase(i) {
+  const rows = el('case-list').children;
+  assert.equal(rows.length, CASES.length, 'case list did not render every case');
+  fire(rows[i].children[0]);
+}
+
+const KEYPAD = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 0: 10 };
+const CLEAR = 9;
+
+function typeNumber(value) {
+  const body = el('case-body');
+  const pad = body.children[1];
+  fire(pad.children[CLEAR]);
+  for (const digit of String(value)) fire(pad.children[KEYPAD[digit]]);
+}
+
+// Produce the interaction a child would perform for a given answer.
+function enter(c, answer) {
+  const body = el('case-body');
+  if (c.kind === 'choice') {
+    fire(body.children[0].children[c.options.indexOf(answer)]);
+  } else if (c.kind === 'multi') {
+    // Deselect everything first so repeated attempts do not accumulate.
+    const grid = body.children[0];
+    c.options.forEach((opt, i) => {
+      if (grid.children[i].getAttribute('aria-pressed') === 'true') fire(grid.children[i]);
+    });
+    answer.forEach((v) => fire(grid.children[c.options.indexOf(v)]));
+  } else if (c.kind === 'number' || c.kind === 'partner') {
+    typeNumber(answer);
+  } else if (c.kind === 'order') {
+    const tray = body.children[0], row = body.children[1];
+    while (tray.children.length) fire(tray.children[0]);
+    answer.forEach((v) => fire(row.children[c.options.indexOf(v)]));
+  }
+}
+
+function check() {
+  fire(el('btn-check'));
+  return el('verdict').className;
+}
+
+ok('every case accepts its own correct answer', () => {
+  store.clear();
+  swearIn('Ruby');
+
+  CASES.forEach((c, i) => {
+    openCase(i);
+
+    let answer = c.answer;
+    if (c.kind === 'partner') {
+      // No partner yet, so take Ms. O's loaner and reopen the case.
+      fire(el('case-body').children[0].children[1]);
+      answer = Number(kit.state.badge) + Number(kit.state.partner);
+    }
+
+    enter(c, answer);
+    assert.equal(check(), 'verdict is-good',
+      `${c.id} (${c.title}) rejected its own answer: ${el('verdict').textContent}`);
+    closeOverlay();
+  });
+
+  assert.equal(kit.state.closed.length, CASES.length, 'not every case got filed');
+});
+
+ok('a wrong answer is rejected and does not close the case', () => {
+  store.clear();
+  swearIn('Sam');
+
+  const wrong = {
+    c1: [3], c2: 8, c3: '🔺', c4: 24, c5: 7,
+    c6: 8, c7: 'Equal Evan', c8: [23, 18, 14, 9, 7],
+  };
+
+  CASES.filter((c) => wrong[c.id] !== undefined).forEach((c) => {
+    openCase(CASES.indexOf(c));
+    enter(c, wrong[c.id]);
+    assert.equal(check(), 'verdict is-bad', `${c.id} accepted a wrong answer`);
+    assert.equal(kit.state.closed.indexOf(c.id), -1, `${c.id} closed on a wrong answer`);
+  });
+});
+
+ok('the doubling case rejects both of its near-misses', () => {
+  // 4 is what the old art pointed at; 8 is what the old hint's "1, 2, 4, …"
+  // led a child to count. Both must bounce, and 16 must land.
+  store.clear();
+  swearIn('Ruby');
+  const c = CASES.find((x) => x.id === 'c6');
+  const i = CASES.indexOf(c);
+
+  for (const nearMiss of [2, 4, 8, 32]) {
+    openCase(i);
+    enter(c, nearMiss);
+    assert.equal(check(), 'verdict is-bad', `c6 accepted ${nearMiss}`);
+  }
+
+  openCase(i);
+  enter(c, 16);
+  assert.equal(check(), 'verdict is-good', 'c6 rejected 16');
+});
+
+ok('a case can be retried after a wrong answer', () => {
+  store.clear();
+  swearIn('Ruby');
+  const c = CASES[3];
+  openCase(3);
+  enter(c, 99);
+  assert.equal(check(), 'verdict is-bad');
+  enter(c, c.answer);
+  assert.equal(check(), 'verdict is-good', 'could not recover after a wrong answer');
+  closeOverlay();
+});
+
+ok('closing cases earns gadgets and promotions', () => {
+  store.clear();
+  swearIn('Ruby');
+  assert.equal(kit.rankFor(0), RANKS[0].name);
+
+  CASES.slice(0, 4).forEach((c, i) => {
+    openCase(i);
+    enter(c, c.answer);
+    check();
+    closeOverlay();
+  });
+
+  assert.equal(kit.state.gadgets.length, 4, 'four closed cases should mean four gadgets');
+  assert.equal(kit.state.closed.length, 4);
+  assert.notEqual(kit.rankFor(4), RANKS[0].name, 'no promotion after four cases');
+});
 
 console.log('\nroster CRDT');
 

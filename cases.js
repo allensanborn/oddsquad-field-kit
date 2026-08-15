@@ -89,12 +89,17 @@ const CASES = [
     id: 'c6',
     number: '13579-F',
     title: 'The Multiply-by-Two-inator Sticks',
-    dispatch: 'One sandwich went into the gadget. The button jammed and it doubled that sandwich 4 times in a row. The lab is now mostly sandwich.',
+    dispatch: 'One sandwich 🥪 went into the gadget. The button jammed and it zapped 4 times, and every zap doubles whatever is in there. The lab is now mostly sandwich.',
     kind: 'number',
-    art: '🥪 → 🥪🥪 → ❓',
-    prompt: 'How many sandwiches after 4 doubles?',
+    /* Same shape as the tube case on purpose: that one is a jump of +5 every
+       step, this one is a jump of x2. The contrast is the lesson. Note the
+       ❓ sits where the answer goes, which is the rule for every case art —
+       an earlier version showed only "🥪 → 🥪🥪 → ❓", which reads as "what
+       comes next" and points straight at 4 instead of 16. */
+    art: '1 → 2 → 4 → 8 → ❓',
+    prompt: 'How many sandwiches after the 4th zap?',
     answer: 16,
-    hint: 'Start at 1 and double it four times: 1, 2, 4, …',
+    hint: 'Every zap doubles it. Zap 1 made 2, zap 2 made 4, zap 3 made 8. Do one more zap.',
     gadget: 'multiply-two',
   },
   {

@@ -202,13 +202,17 @@ Add or remove cases freely — the progress bar, badge stamps, and rank threshol
 node test.mjs
 ```
 
-31 checks. Runs the real `cases.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
+45 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
 
-- a case whose stated answer cannot be reached through the UI
-- a tube code that delivers the wrong gadget (it tries every single-character corruption of every gadget's code — currently 0 of 1080 mis-deliver)
+- **the app rejecting a correct answer.** Every case is solved by driving its real widgets — tapping keypad keys, toggling option tiles, ordering chips — and then the real check handler. Wrong answers must bounce without closing the case, and a case must be retryable after one.
+- **art that contradicts the answer.** When a case's art ends in `❓`, that `❓` has to *be* the answer. The check parses the art into a sequence (counting repeated emoji, so `🥪🥪` reads as 2) and requires it to continue arithmetically or geometrically into the stated answer. This is the invariant c6 broke.
+- a tube code delivering the wrong gadget — every single-character corruption of every code is tried, currently 0 of 1080 mis-deliver
 - two children colliding on the same badge number (worst case over 500 simulated parties of 20: 2)
 - the three CRDT laws, against 200 random roster pairs each, plus convergence along two different gossip paths
 - a roster blob surviving being pasted out of a chat or a URL, and carrying no real names
+- packed portraits round-tripping, staying inside 17 bits, and clamping rather than throwing on garbage input
+
+The solve tests are mutation-checked: breaking the number comparison, the multi-select comparison, the ordering comparison, or gadget awards each makes them fail.
 
 ## Privacy
 
