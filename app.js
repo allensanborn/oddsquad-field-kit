@@ -720,6 +720,13 @@
     });
   }
 
+  function announceMerge() {
+    overlay('🏅', 'Roster merged',
+      mergedFromUrl + ' agent' + (mergedFromUrl === 1 ? '' : 's') +
+      ' came in from that code. Nobody loses progress when rosters merge.',
+      null);
+  }
+
   function updateSyncDot() {
     var dot = $('sync-dot');
     var on = navigator.onLine !== false;
@@ -730,6 +737,34 @@
 
   window.addEventListener('online', updateSyncDot);
   window.addEventListener('offline', updateSyncDot);
+
+  /* The roster as a scannable code.
+   *
+   * Encoded as a URL rather than a bare blob, on purpose: the receiving
+   * phone uses its own camera app, which can only act on a link. That
+   * sidesteps needing an in-app camera — Safari has no BarcodeDetector, so
+   * an in-app scanner would have excluded every iPhone at the party. The
+   * link lands on the app, which merges the fragment it already knows how
+   * to read. Works with both phones in airplane mode. */
+  $('btn-roster-qr').addEventListener('click', function () {
+    var blob = SYNC.encode(currentRoster());
+    var url = location.origin + location.pathname + '#' + blob;
+    var out = $('roster-copy-verdict');
+
+    try {
+      OS_QR.draw($('roster-qr'), url, { px: 300, dark: '#0b0e14', light: '#ffffff' });
+      $('roster-qr-wrap').hidden = false;
+      $('roster-qr-note').hidden = false;
+      out.hidden = true;
+    } catch (err) {
+      // Past roughly 28 agents the roster outgrows what the encoder covers.
+      $('roster-qr-wrap').hidden = true;
+      $('roster-qr-note').hidden = true;
+      out.hidden = false;
+      out.className = 'verdict is-bad';
+      out.textContent = 'This squad is too big for one code. Copy the squad file instead.';
+    }
+  });
 
   $('btn-roster-copy').addEventListener('click', function () {
     var blob = SYNC.encode(currentRoster());
@@ -792,6 +827,7 @@
 
   var live = null;
   var pendingTicket = null;
+  var mergedFromUrl = 0;
 
   function liveStatus(kind, text) {
     var box = $('live-status');
@@ -804,6 +840,15 @@
 
   async function goLive(ticket) {
     if (live) return;
+
+    /* Bail before pulling down a megabyte we cannot use. navigator.onLine
+       lying in the optimistic direction is fine — the timeout catches
+       that — but when it says "definitely offline" it is worth trusting. */
+    if (navigator.onLine === false) {
+      liveStatus('error', 'No signal, so the tube network is out. Everything else still works — pass the squad file by hand below.');
+      return;
+    }
+
     $('live-idle').hidden = true;
     liveStatus('connecting', 'Loading the tube network…');
 
@@ -840,7 +885,9 @@
     } catch (err) {
       live = null;
       $('live-idle').hidden = false;
-      liveStatus('error', 'Could not reach the tube network. Everything else still works — share the roster by hand below.');
+      liveStatus('error', String(err && err.message) === 'offline'
+        ? 'No answer from the tube network — probably no signal here. Everything else still works; pass the squad file by hand instead.'
+        : 'Could not reach the tube network. Everything else still works — pass the squad file by hand instead.');
     }
   }
 
@@ -889,7 +936,11 @@
       handled = true;
     } else if (frag.indexOf(SYNC.TAG) !== -1) {
       var incoming = SYNC.decode(frag);
-      if (incoming) { ingestRoster(incoming); handled = true; }
+      if (incoming) {
+        ingestRoster(incoming);
+        mergedFromUrl = Object.keys(incoming).length;
+        handled = true;
+      }
     }
 
     if (!handled) return;
@@ -906,6 +957,10 @@
     if (!importFromUrl()) return;
     renderAll();
     show('squad');
+    if (mergedFromUrl) {
+      announceMerge();
+      mergedFromUrl = 0;
+    }
     if (pendingTicket) {
       openSheet('live');
       liveStatus('connecting', 'Invite received. Tap “Join the channel”.');
@@ -1127,8 +1182,13 @@
 
   importFromUrl();
 
-  if (state.badge) { renderAll(); show('hq'); }
-  else { show('swearin'); }
+  if (state.badge) {
+    renderAll();
+    show(mergedFromUrl ? 'squad' : 'hq');
+    if (mergedFromUrl) { announceMerge(); mergedFromUrl = 0; }
+  } else {
+    show('swearin');
+  }
 
   // Service workers need a real origin, so skip it on a file:// copy.
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {

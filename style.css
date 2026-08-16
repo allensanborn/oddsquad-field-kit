@@ -443,7 +443,7 @@ body {
 }
 /* A QR must stay hard-edged and must keep its quiet zone, or scanners
    simply will not see it. */
-#live-qr {
+#live-qr, #roster-qr {
   image-rendering: pixelated;
   width: 100%; max-width: 300px; height: auto;
 }

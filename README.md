@@ -79,11 +79,28 @@ Real names are never encoded, only the codename index. Sharing a roster shares "
 
 Anything that moves a short string works. Built in today:
 
+- **A QR code** — *Squad file → Show it as a code to scan*. The other phone points its camera at it and the rosters merge. **Needs no network on either device.**
 - **Copy the squad file** and paste it into a group chat, then anyone pastes it back in
-- **A link** — put the blob after `#` and the app merges it on load, then strips it from the URL
 - **The system share sheet**, where the browser supports it
 
-All of these work offline. Save the file up and merge it whenever you are back on wifi.
+The QR encodes a **link**, not a bare blob, and that is deliberate: the receiving phone uses its own camera app, which can only act on a URL. An in-app scanner would have needed `BarcodeDetector`, which Safari does not have — so it would have excluded every iPhone at the party.
+
+Roster codes by squad size:
+
+| agents | link | fits |
+| --- | --- | --- |
+| 10 | 147 chars | QR v8 |
+| 20 | 277 chars | QR v12 |
+| 28 | 381 chars | QR v15 |
+| 40 | 533 chars | too big — falls back to the squad file, and says so |
+
+### What actually works with no signal
+
+Everything except live sync. Verified in `e2e/offline.mjs` with the network cut at the browser: solving cases, portraits, gadget tube codes, roster export, QR rendering, and the full roster-sync-by-camera round trip between two offline phones.
+
+**iroh cannot help offline, and it is worth being precise about why.** Browsers cannot send UDP, so there is no hole-punching and no mDNS — browser iroh is relay-only, over WebSocket, and the relays live on the public internet. Two phones on the same wifi with no internet still cannot reach each other. (Native iroh *can* do this via mDNS and direct UDP; the browser sandbox is the whole constraint. Self-hosting an `iroh-relay` on the local network would also work, but that is a local server, not peer-to-peer.)
+
+Tapping the tube network with no signal used to hang forever on "Binding an endpoint…". It now refuses in ~50ms when the browser knows it is offline, and times out after 18s when the network claims to be up but the relay is unreachable — the captive-portal case — restoring the retry buttons either way.
 
 ### Adding a transport
 

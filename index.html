@@ -253,7 +253,12 @@
     </header>
     <div class="sheet-body">
       <p class="dispatch">The roster merges instead of overwriting, so it does not matter who shares with whom or in what order. Works offline — save it up and merge later.</p>
-      <button class="btn btn-primary btn-block" id="btn-roster-copy">Copy our squad file</button>
+      <button class="btn btn-primary btn-block" id="btn-roster-qr">Show it as a code to scan</button>
+      <div class="qr-wrap" id="roster-qr-wrap" hidden>
+        <canvas id="roster-qr" aria-label="Squad roster code"></canvas>
+      </div>
+      <p class="fineprint center" id="roster-qr-note" hidden>Point another agent's camera at this. No signal needed.</p>
+      <button class="btn btn-ghost btn-block" id="btn-roster-copy">Copy our squad file</button>
       <button class="btn btn-ghost btn-block" id="btn-roster-share" hidden>Share it</button>
       <textarea id="roster-out" class="text-input roster-blob" rows="3" readonly hidden></textarea>
       <p class="verdict" id="roster-copy-verdict" hidden></p>

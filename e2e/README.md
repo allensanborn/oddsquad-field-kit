@@ -16,4 +16,8 @@ screen with a real barcode decoder, follows it, joins, and receives A's
 progress. No copy-paste anywhere, which is the flow the party actually uses.
 Set `SITE=https://…` to run it against the deployed site.
 
+`offline.mjs` cuts the network at the browser and proves the offline story:
+the tube network gives up quickly instead of hanging, and two offline phones
+still sync rosters by camera.
+
 Needs network access and Google Chrome at the path in `gossip.mjs`.

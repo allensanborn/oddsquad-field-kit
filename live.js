@@ -19,10 +19,24 @@
 // idempotent.
 const HEARTBEAT_MS = 20000;
 
+/* Browser iroh is relay-only — no UDP from the sandbox means no
+   hole-punching and no mDNS — so every connection has to reach a relay on
+   the public internet. With no signal it does not fail, it simply never
+   finishes, which on screen is an indistinguishable "Binding an endpoint…"
+   forever. Give up out loud instead. */
+const CONNECT_TIMEOUT_MS = 18000;
+
 export async function connect(opts) {
   const onEvent = opts.onEvent || function () {};
   const onStatus = opts.onStatus || function () {};
 
+  const timeout = new Promise((_, reject) => {
+    setTimeout(() => reject(new Error('offline')), CONNECT_TIMEOUT_MS);
+  });
+  return Promise.race([openChannel(opts, onEvent, onStatus), timeout]);
+}
+
+async function openChannel(opts, onEvent, onStatus) {
   onStatus('loading', 'Loading the tube network…');
 
   // Relative to this module, so it still resolves from a Pages subdirectory.
