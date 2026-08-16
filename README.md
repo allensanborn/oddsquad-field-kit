@@ -194,6 +194,28 @@ Guests can override it: six presets, a shuffle button, and a save-as-PNG for a p
 
 To add features, extend `FIELDS` in `avatar.js` and the packer widens automatically. Keep the total under 17 bits or bump the ceiling in `sync.js`'s decoder; `test.mjs` asserts the bound.
 
+## One screen, sheets on top
+
+The kit used to be five long scrolling pages. It is now five screens that each fit on a phone without scrolling, with secondary things sliding up over them as sheets — the pattern from [pokedex.org](https://github.com/nolanlawson/pokedex.org), whose detail panel overlays its list rather than replacing it.
+
+What that buys: **opening a case no longer loses HQ**. Your progress bar and the ten other cases stay visible behind the sheet, so a child can see what is left without navigating back. The sheet also pins Hint and Check to a footer, so the answer button never scrolls away behind a keypad.
+
+Sheets: case file, tube ticket, live network, squad file, portrait picker, oddness detector. All dismiss on backdrop tap, Escape, or their own back button.
+
+The animation discipline is worth stating because it is easy to get wrong:
+
+```js
+el.style.willChange = 'transform';     // before the animating frame
+raf2(function () {                     // two rAFs, not one
+  el.classList.add('animating');       // adds the transition
+  el.classList.add('is-open');         // flips the transform
+});
+```
+
+Two `requestAnimationFrame`s, not one. With a single frame the browser coalesces "make it visible at translateY(101%)" and "move it to 0" into one style change, and there is nothing left to animate — the sheet just appears. Only `transform` and `opacity` transition, so it stays on the compositor instead of relaying out every frame, which matters on the cheap Android tablets a party is full of. Verified by sampling the transform mid-flight (`e2e/anim.mjs`-style): 675 → 419 → 179 → 56 → 0.
+
+**What was not copied:** pokedex.org runs its app in a web worker and patches the DOM through virtual-dom because it renders 700+ sprite cards. This kit has eleven cases and a short roster. Importing that architecture would be cargo-culting a solution to a problem we do not have.
+
 ## Files
 
 | File | What it is |
@@ -250,7 +272,7 @@ Add or remove cases freely — the progress bar, badge stamps, and rank threshol
 node test.mjs
 ```
 
-49 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
+50 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
 
 - **the app rejecting a correct answer.** Every case is solved by driving its real widgets — tapping keypad keys, toggling option tiles, ordering chips — and then the real check handler. Wrong answers must bounce without closing the case, and a case must be retryable after one.
 - **art that contradicts the answer.** A `❓` in the art has to *be* the answer. In a sequence it must be last and the sequence must continue into it (counting repeated emoji, so `🥪🥪` reads as 2); in an equation, substituting the answer must make the equation true. Checked across every generated instance of every variant, not one literal.

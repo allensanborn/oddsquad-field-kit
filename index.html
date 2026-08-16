@@ -36,7 +36,7 @@
     </div>
   </section>
 
-  <!-- ───────────────────────── HQ / CASE LIST ───────────────────────── -->
+  <!-- ───────────────────────── HQ ───────────────────────── -->
   <section class="screen" id="screen-hq" data-screen="hq" hidden>
     <header class="topbar">
       <div>
@@ -46,33 +46,135 @@
       <div class="rank-chip" id="hq-rank">Recruit</div>
     </header>
 
-    <div class="pad">
+    <div class="pad pad-tight">
       <div class="msO">
         <div class="msO-avatar" aria-hidden="true">O</div>
         <div>
           <div class="msO-who">Ms. O</div>
-          <div class="msO-line" id="hq-msg">Take a case. Any case. I have juice boxes to drink.</div>
+          <div class="msO-line" id="hq-msg">Take a case. Any case.</div>
         </div>
       </div>
 
       <div class="progress-wrap">
         <div class="progress-bar"><div class="progress-fill" id="hq-progress"></div></div>
-        <div class="progress-label"><span id="hq-count">0 of 9</span> cases closed</div>
+        <div class="progress-label"><span id="hq-count">0 of 11</span> cases closed</div>
       </div>
 
-      <h2 class="section-head">Case files</h2>
-      <ul class="case-list" id="case-list"></ul>
+      <!-- A grid, not a list: eleven cases have to be reachable without
+           scrolling, so the whole precinct fits on one screen. -->
+      <ul class="case-grid" id="case-list"></ul>
     </div>
   </section>
 
-  <!-- ───────────────────────── ACTIVE CASE ───────────────────────── -->
-  <section class="screen" id="screen-case" data-screen="case" hidden>
+  <!-- ───────────────────────── GADGETS ───────────────────────── -->
+  <section class="screen" id="screen-gadgets" data-screen="gadgets" hidden>
+    <header class="topbar"><div class="topname">Gadget drawer</div></header>
+    <div class="pad pad-tight">
+      <p class="dispatch">Every closed case earns a gadget from the lab. Tap one to send it to another agent through the tubes.</p>
+      <ul class="gadget-list gadget-list--send" id="gadget-list"></ul>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── TUBES ───────────────────────── -->
+  <section class="screen" id="screen-tube" data-screen="tube" hidden>
+    <header class="topbar"><div class="topname">Tube system</div></header>
+    <div class="pad pad-tight">
+
+      <div class="badge-mini">
+        <span class="badge-mini-label">Your badge</span>
+        <span class="badge-mini-num" id="tube-mybadge">0000</span>
+      </div>
+
+      <h2 class="section-head">Partner up</h2>
+      <p class="dispatch">Agents work in pairs. Read your badge to another agent and type theirs in here. You both need this before the final case.</p>
+      <input id="partner-input" class="text-input" type="text" inputmode="numeric"
+             autocomplete="off" maxlength="4" placeholder="partner's 4 digits">
+      <button class="btn btn-primary btn-block" id="btn-partner">Confirm partner</button>
+      <p class="verdict" id="partner-verdict" hidden></p>
+
+      <h2 class="section-head">Receive a gadget</h2>
+      <input id="receive-input" class="text-input" type="text" autocomplete="off"
+             autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="O-XXXX">
+      <button class="btn btn-primary btn-block" id="btn-receive">Open the tube</button>
+      <p class="verdict" id="receive-verdict" hidden></p>
+      <p class="fineprint">To send one, pick a gadget from your drawer.</p>
+
+      <!-- Kept for the send flow, which lives in the gadget drawer now. -->
+      <ul class="gadget-list gadget-list--send" id="send-list" hidden></ul>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── SQUAD ───────────────────────── -->
+  <section class="screen" id="screen-squad" data-screen="squad" hidden>
     <header class="topbar">
-      <button class="btn-back" id="case-back" aria-label="Back to headquarters">‹ HQ</button>
+      <div class="topname">Squad roster</div>
+      <div class="sync-dot" id="sync-dot" title="connection">●</div>
+    </header>
+    <div class="pad pad-tight">
+      <div class="squad-actions">
+        <button class="btn btn-primary btn-sm" id="btn-open-live">🛝 Tube network</button>
+        <button class="btn btn-ghost btn-sm" id="btn-open-share">📋 Squad file</button>
+      </div>
+      <ol class="roster" id="roster"></ol>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── BADGE ───────────────────────── -->
+  <section class="screen" id="screen-badge" data-screen="badge" hidden>
+    <header class="topbar"><div class="topname">Official badge</div></header>
+    <div class="pad pad-tight">
+      <div class="badge" id="badge-card">
+        <div class="badge-top">
+          <canvas class="badge-avatar" id="badge-avatar" width="128" height="128"
+                  role="img" aria-label="Your agent portrait"></canvas>
+          <div>
+            <div class="badge-org">ODD SQUAD</div>
+            <div class="badge-precinct">PRECINCT 13579</div>
+            <div class="badge-name" id="badge-codename">Agent O</div>
+            <div class="badge-real" id="badge-realname"></div>
+          </div>
+        </div>
+        <dl class="badge-rows">
+          <div><dt>Rank</dt><dd id="badge-rank">Recruit</dd></div>
+          <div><dt>Badge no.</dt><dd id="badge-number">13579-0000</dd></div>
+          <div><dt>Partner</dt><dd id="badge-partner">unassigned</dd></div>
+          <div><dt>Cases</dt><dd id="badge-cases">0</dd></div>
+        </dl>
+        <div class="badge-stamps" id="badge-stamps"></div>
+      </div>
+
+      <div class="squad-actions">
+        <button class="btn btn-ghost btn-sm" id="btn-open-portrait">🎨 Portrait</button>
+        <button class="btn btn-ghost btn-sm" id="btn-detector">🔦 Detector</button>
+      </div>
+      <button class="btn btn-ghost btn-block btn-danger btn-sm" id="btn-reset">Turn in my badge</button>
+      <p class="fineprint center">Works in airplane mode. Everything is saved on this device only.</p>
+    </div>
+  </section>
+
+  <!-- ───────────────────────── BOTTOM NAV ───────────────────────── -->
+  <nav class="tabbar" id="tabbar" hidden>
+    <button class="tab" data-goto="hq"><span>🗂️</span>HQ</button>
+    <button class="tab" data-goto="gadgets"><span>🧰</span>Gadgets</button>
+    <button class="tab" data-goto="tube"><span>🛝</span>Tubes</button>
+    <button class="tab" data-goto="squad"><span>🏅</span>Squad</button>
+    <button class="tab" data-goto="badge"><span>🎖️</span>Badge</button>
+  </nav>
+
+  <!-- ═══════════════════════ SHEETS ═══════════════════════
+       Each slides up over whatever screen you were on, so the context
+       behind it never goes away. Only transform and opacity animate. -->
+
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+
+  <!-- Case: the important one. HQ and your progress stay visible behind. -->
+  <section class="sheet sheet-tall" id="sheet-case" hidden aria-label="Case file">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="btn-back" id="case-back" aria-label="Close the case file">‹ HQ</button>
       <div class="case-no" id="case-no">CASE</div>
     </header>
-
-    <div class="pad">
+    <div class="sheet-body">
       <h2 class="case-title" id="case-title"></h2>
       <div class="msO">
         <div class="msO-avatar" aria-hidden="true">O</div>
@@ -81,89 +183,43 @@
           <div class="msO-line" id="case-dispatch"></div>
         </div>
       </div>
-
       <div class="case-art" id="case-art" hidden></div>
       <p class="case-prompt" id="case-prompt"></p>
-
       <div id="case-body"></div>
-
-      <div class="case-actions">
-        <button class="btn btn-ghost" id="btn-hint">Ask Ms. O for a hint</button>
-        <button class="btn btn-primary" id="btn-check">Check my answer</button>
-      </div>
       <p class="hint" id="hint-text" hidden></p>
       <p class="verdict" id="verdict" hidden></p>
     </div>
-  </section>
-
-  <!-- ───────────────────────── GADGETS ───────────────────────── -->
-  <section class="screen" id="screen-gadgets" data-screen="gadgets" hidden>
-    <header class="topbar"><div class="topname">Gadget drawer</div></header>
-    <div class="pad">
-      <p class="dispatch">Every closed case earns you a gadget from the lab. Gadgets can be sent to another agent through the tubes.</p>
-      <ul class="gadget-list" id="gadget-list"></ul>
+    <div class="sheet-foot">
+      <button class="btn btn-ghost btn-sm" id="btn-hint">Hint</button>
+      <button class="btn btn-primary" id="btn-check">Check my answer</button>
     </div>
   </section>
 
-  <!-- ───────────────────────── TUBES (phone to phone) ───────────────────────── -->
-  <section class="screen" id="screen-tube" data-screen="tube" hidden>
-    <header class="topbar"><div class="topname">Tube system</div></header>
-    <div class="pad">
-
-      <h2 class="section-head">Partner up</h2>
-      <p class="dispatch">Agents work in pairs. Read your badge number to another agent, type theirs in here, and you are partners. You both need this before the final case.</p>
-      <div class="badge-mini">
-        <span class="badge-mini-label">Your badge</span>
-        <span class="badge-mini-num" id="tube-mybadge">0000</span>
-      </div>
-      <label class="label" for="partner-input">Your partner's badge number</label>
-      <input id="partner-input" class="text-input" type="text" inputmode="numeric"
-             autocomplete="off" maxlength="4" placeholder="4 digits">
-      <button class="btn btn-primary btn-block" id="btn-partner">Confirm partner</button>
-      <p class="verdict" id="partner-verdict" hidden></p>
-
-      <hr class="rule">
-
-      <h2 class="section-head">Send a gadget</h2>
-      <p class="dispatch">Pick a gadget, read the tube code out loud, and the other agent types it into their kit. The gadget really leaves your drawer, so choose wisely.</p>
-      <ul class="gadget-list gadget-list--send" id="send-list"></ul>
-
-      <div id="tube-ticket" class="ticket" hidden>
-        <div class="ticket-label">Tube code — read this out loud</div>
-        <div class="ticket-code" id="ticket-code">O-0000</div>
-        <div class="ticket-item" id="ticket-item"></div>
-        <button class="btn btn-primary btn-block" id="btn-ticket-confirm">They got it — send it</button>
-        <button class="btn btn-ghost btn-block" id="btn-ticket-cancel">Cancel</button>
-      </div>
-
-      <hr class="rule">
-
-      <h2 class="section-head">Receive a gadget</h2>
-      <label class="label" for="receive-input">Tube code</label>
-      <input id="receive-input" class="text-input" type="text" autocomplete="off"
-             autocapitalize="characters" spellcheck="false" maxlength="7" placeholder="O-XXXX">
-      <button class="btn btn-primary btn-block" id="btn-receive">Open the tube</button>
-      <p class="verdict" id="receive-verdict" hidden></p>
+  <!-- Sending a gadget through a tube. -->
+  <section class="sheet" id="sheet-ticket" hidden aria-label="Send a gadget">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <div class="sheet-body center">
+      <div class="ticket-label">Tube code — read this out loud</div>
+      <div class="ticket-code" id="ticket-code">O-0000</div>
+      <div class="ticket-item" id="ticket-item"></div>
+      <button class="btn btn-primary btn-block" id="btn-ticket-confirm">They got it — send it</button>
+      <button class="btn btn-ghost btn-block" id="btn-ticket-cancel">Cancel</button>
     </div>
   </section>
 
-  <!-- ───────────────────────── SQUAD ROSTER ───────────────────────── -->
-  <section class="screen" id="screen-squad" data-screen="squad" hidden>
-    <header class="topbar">
-      <div class="topname">Squad roster</div>
-      <div class="sync-dot" id="sync-dot" title="connection">●</div>
+  <!-- The live channel, QR and all. -->
+  <section class="sheet sheet-tall" id="sheet-live" hidden aria-label="Live tube network">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="btn-back" data-close-sheet aria-label="Close">‹ Squad</button>
+      <div class="case-no">TUBE NETWORK</div>
     </header>
-    <div class="pad">
-      <ol class="roster" id="roster"></ol>
-
-      <hr class="rule">
-
-      <h2 class="section-head">Live tube network</h2>
-      <p class="dispatch">Connects the squad over the real tube network so scores update by themselves. Costs about 1&nbsp;MB to switch on, so it stays off until somebody asks for it. Everything else works without it.</p>
+    <div class="sheet-body">
+      <p class="dispatch">Connects the squad so scores update by themselves. Costs about 1&nbsp;MB to switch on. Everything else works without it.</p>
 
       <div id="live-idle">
         <button class="btn btn-primary btn-block" id="btn-live-host">Open a tube channel</button>
-        <label class="label" for="live-ticket-in">Or join one with a channel ticket</label>
+        <label class="label" for="live-ticket-in">Or join one with a ticket</label>
         <textarea id="live-ticket-in" class="text-input roster-blob" rows="2"
                   autocomplete="off" autocapitalize="none" spellcheck="false"
                   placeholder="squad…"></textarea>
@@ -176,7 +232,7 @@
       </div>
 
       <div id="live-panel" hidden>
-        <div class="ticket-label">Point a phone camera at this to join the squad</div>
+        <div class="ticket-label">Point a phone camera at this to join</div>
         <div class="qr-wrap"><canvas id="live-qr" aria-label="Squad invite code"></canvas></div>
         <button class="btn btn-primary btn-block" id="btn-live-copy">Send the invite link instead</button>
         <details class="qr-details">
@@ -185,12 +241,18 @@
         </details>
         <button class="btn btn-ghost btn-block" id="btn-live-stop">Leave the channel</button>
       </div>
+    </div>
+  </section>
 
-      <hr class="rule">
-
-      <h2 class="section-head">Share the roster</h2>
-      <p class="dispatch">The roster merges instead of overwriting, so it does not matter who shares with whom, in what order, or how many times. Nobody's cases can be lost, and nobody's real name is ever in the file.</p>
-
+  <!-- Passing the roster by hand, for when there is no signal. -->
+  <section class="sheet sheet-tall" id="sheet-share" hidden aria-label="Squad file">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="btn-back" data-close-sheet aria-label="Close">‹ Squad</button>
+      <div class="case-no">SQUAD FILE</div>
+    </header>
+    <div class="sheet-body">
+      <p class="dispatch">The roster merges instead of overwriting, so it does not matter who shares with whom or in what order. Works offline — save it up and merge later.</p>
       <button class="btn btn-primary btn-block" id="btn-roster-copy">Copy our squad file</button>
       <button class="btn btn-ghost btn-block" id="btn-roster-share" hidden>Share it</button>
       <textarea id="roster-out" class="text-input roster-blob" rows="3" readonly hidden></textarea>
@@ -202,72 +264,40 @@
                 placeholder="OSQ1~…"></textarea>
       <button class="btn btn-primary btn-block" id="btn-roster-merge">Merge it in</button>
       <p class="verdict" id="roster-merge-verdict" hidden></p>
-      <p class="fineprint">Works offline. Save it up and merge whenever you are back on wifi.</p>
     </div>
   </section>
 
-  <!-- ───────────────────────── BADGE ───────────────────────── -->
-  <section class="screen" id="screen-badge" data-screen="badge" hidden>
-    <header class="topbar"><div class="topname">Official badge</div></header>
-    <div class="pad">
-      <div class="badge" id="badge-card">
-        <div class="badge-top">
-          <canvas class="badge-avatar" id="badge-avatar" width="128" height="128"
-                  role="img" aria-label="Your agent portrait"></canvas>
-          <div>
-            <div class="badge-org">ODD SQUAD</div>
-            <div class="badge-precinct">PRECINCT 13579</div>
-          </div>
-        </div>
-        <div class="badge-name" id="badge-codename">Agent O</div>
-        <div class="badge-real" id="badge-realname"></div>
-        <dl class="badge-rows">
-          <div><dt>Rank</dt><dd id="badge-rank">Recruit</dd></div>
-          <div><dt>Badge no.</dt><dd id="badge-number">13579-0000</dd></div>
-          <div><dt>Partner</dt><dd id="badge-partner">unassigned</dd></div>
-          <div><dt>Cases closed</dt><dd id="badge-cases">0</dd></div>
-        </dl>
-        <div class="badge-stamps" id="badge-stamps"></div>
-      </div>
-
-      <h2 class="section-head">Agent portrait</h2>
-      <p class="dispatch">Every agent gets a portrait drawn from their badge number. Pick a different one, shuffle until you like it, or save it as a picture.</p>
+  <!-- Portrait picker. -->
+  <section class="sheet sheet-tall" id="sheet-portrait" hidden aria-label="Agent portrait">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="btn-back" data-close-sheet aria-label="Close">‹ Badge</button>
+      <div class="case-no">AGENT PORTRAIT</div>
+    </header>
+    <div class="sheet-body">
+      <p class="dispatch">Every agent gets a portrait drawn from their badge number. Pick another, shuffle, or save it as a picture.</p>
       <div class="avatar-picker" id="avatar-picker"></div>
       <button class="btn btn-primary btn-block" id="btn-avatar-random">Shuffle a new portrait</button>
       <button class="btn btn-ghost btn-block" id="btn-avatar-reset">Back to my badge default</button>
       <button class="btn btn-ghost btn-block" id="btn-avatar-save">Save it as a picture</button>
-
-      <hr class="rule">
-
-      <button class="btn btn-ghost btn-block" id="btn-detector">🔦 Run the oddness detector</button>
-      <button class="btn btn-ghost btn-block btn-danger" id="btn-reset">Turn in my badge (start over)</button>
-      <p class="fineprint center">Works with the phone in airplane mode. Everything is saved on this device only.</p>
     </div>
   </section>
 
-  <!-- ───────────────────────── ODDNESS DETECTOR ───────────────────────── -->
-  <section class="screen" id="screen-detector" data-screen="detector" hidden>
-    <header class="topbar">
-      <button class="btn-back" id="detector-back" aria-label="Back to badge">‹ Badge</button>
+  <!-- Oddness detector. -->
+  <section class="sheet" id="sheet-detector" hidden aria-label="Oddness detector">
+    <div class="sheet-grab" aria-hidden="true"></div>
+    <header class="sheet-head">
+      <button class="btn-back" id="detector-back" aria-label="Close">‹ Badge</button>
       <div class="case-no">ODDNESS DETECTOR</div>
     </header>
-    <div class="pad center-col">
-      <p class="dispatch">Point the phone at something suspicious and shake it. If the meter fills up, the lab wants a word.</p>
+    <div class="sheet-body center">
+      <p class="dispatch">Point the phone at something suspicious and shake it.</p>
       <div class="meter"><div class="meter-fill" id="meter-fill"></div></div>
       <div class="meter-read" id="meter-read">0% odd</div>
       <button class="btn btn-primary btn-block" id="btn-shake">Shake it / tap here fast</button>
       <p class="finding" id="detector-finding" hidden></p>
     </div>
   </section>
-
-  <!-- ───────────────────────── BOTTOM NAV ───────────────────────── -->
-  <nav class="tabbar" id="tabbar" hidden>
-    <button class="tab" data-goto="hq"><span>🗂️</span>HQ</button>
-    <button class="tab" data-goto="gadgets"><span>🧰</span>Gadgets</button>
-    <button class="tab" data-goto="tube"><span>🛝</span>Tubes</button>
-    <button class="tab" data-goto="squad"><span>🏅</span>Squad</button>
-    <button class="tab" data-goto="badge"><span>🎖️</span>Badge</button>
-  </nav>
 
   <!-- ───────────────────────── PROMOTION OVERLAY ───────────────────────── -->
   <div class="overlay" id="overlay" hidden>

@@ -58,6 +58,10 @@ const win = {
   },
   navigator: {},
   location: { protocol: 'file:' },
+  // Sheets animate behind a double rAF; running callbacks straight through
+  // keeps the tests synchronous without changing the code under test.
+  requestAnimationFrame: (fn) => { fn(); return 0; },
+  setTimeout: (fn) => { fn(); return 0; },
   Math, JSON, Number, String, Array, Object, Date, RegExp, Error,
 };
 win.window = win;
@@ -68,6 +72,7 @@ win.document = {
   querySelectorAll: () => [],
   addEventListener() {},
 };
+win.setTimeout = win.setTimeout || ((fn) => { fn(); return 0; });
 
 const ctx = vm.createContext(win);
 const here = new URL('.', import.meta.url).pathname;
@@ -192,6 +197,30 @@ ok('counting art holds exactly as many items as the answer', () => {
     const items = Array.from(inst.art).filter((ch) => ch.trim() && ch !== '\u{fe0f}');
     assert.equal(items.length, inst.answer,
       `${slot.id}/${badge}: art shows ${items.length} items but the answer is ${inst.answer}`);
+  }
+});
+
+ok('grouped art actually shows its groups', () => {
+  /* The multiplication case asks "N bags of M". Joining the bags with
+     spaces looked fine in source but `white-space: pre-line` collapsed
+     them into one undifferentiated row, so the grouping the question
+     depends on was invisible. Assert the structure, not just the total. */
+  const grouped = ALL.filter((x) => x.slot.id === 'c6');
+  assert(grouped.length > 0, 'no grouped cases were generated');
+  for (const { badge, slot, inst } of grouped) {
+    const m = inst.dispatch.match(/(\d+) bags with (\d+)/);
+    assert(m, `${slot.id}/${badge}: dispatch does not state bags and contents`);
+    const [bags, per] = [Number(m[1]), Number(m[2])];
+
+    const lines = inst.art.split('\n').filter((l) => l.trim());
+    assert.equal(lines.length, bags,
+      `${slot.id}/${badge}: says ${bags} bags but the art shows ${lines.length} groups`);
+    for (const line of lines) {
+      assert.equal(Array.from(line.trim()).length, per,
+        `${slot.id}/${badge}: a bag shows ${Array.from(line.trim()).length} items, not ${per}`);
+    }
+    assert.equal(bags * per, inst.answer,
+      `${slot.id}/${badge}: ${bags} x ${per} is not ${inst.answer}`);
   }
 });
 

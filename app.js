@@ -129,9 +129,69 @@
 
   // ── Screens ────────────────────────────────────────────────────────
 
-  var screens = ['swearin', 'hq', 'case', 'gadgets', 'tube', 'squad', 'badge', 'detector'];
+  var screens = ['swearin', 'hq', 'gadgets', 'tube', 'squad', 'badge'];
+
+  /* Sheets slide up over whatever screen you are on. The pattern is lifted
+     from pokedex.org: set will-change first, let the browser paint the
+     off-screen position for one frame, THEN add the transition class and
+     flip the transform. Without the double rAF the browser coalesces both
+     styles into one change and there is nothing to animate — the sheet
+     just appears. Only transform and opacity move, so it stays on the
+     compositor. */
+  var openSheetName = null;
+
+  function raf2(fn) {
+    if (typeof requestAnimationFrame !== 'function') { fn(); return; }
+    requestAnimationFrame(function () { requestAnimationFrame(fn); });
+  }
+
+  function openSheet(name) {
+    var el = $('sheet-' + name);
+    var back = $('sheet-backdrop');
+    if (!el) return;
+
+    if (openSheetName && openSheetName !== name) closeSheet(true);
+    openSheetName = name;
+
+    el.hidden = false;
+    back.hidden = false;
+    el.style.willChange = 'transform';
+    back.style.willChange = 'opacity';
+
+    raf2(function () {
+      el.classList.add('animating');
+      back.classList.add('animating');
+      el.classList.add('is-open');
+      back.classList.add('is-open');
+    });
+  }
+
+  function closeSheet(immediate) {
+    var name = openSheetName;
+    if (!name) return;
+    openSheetName = null;
+
+    var el = $('sheet-' + name);
+    var back = $('sheet-backdrop');
+    if (!el) return;
+
+    el.classList.remove('is-open');
+    back.classList.remove('is-open');
+
+    var finish = function () {
+      if (openSheetName) return;        // something else opened meanwhile
+      el.hidden = true;
+      back.hidden = true;
+      el.classList.remove('animating');
+      back.classList.remove('animating');
+    };
+
+    if (immediate || typeof requestAnimationFrame !== 'function') finish();
+    else window.setTimeout(finish, 320);
+  }
 
   function show(name) {
+    closeSheet();
     screens.forEach(function (s) {
       var el = document.querySelector('[data-screen="' + s + '"]');
       if (el) el.hidden = (s !== name);
@@ -192,11 +252,9 @@
       btn.className = 'case-row' + (isDone ? ' is-done' : '') + (i === nextIdx ? ' is-next' : '');
       btn.innerHTML =
         '<span class="case-mark">' + (isDone ? '✓' : (i + 1)) + '</span>' +
-        '<span><span class="case-row-title"></span><br>' +
-        '<span class="case-row-sub"></span></span>';
+        '<span><span class="case-row-title"></span></span>';
       btn.querySelector('.case-row-title').textContent = instFor(c).title;
-      btn.querySelector('.case-row-sub').textContent =
-        'CASE ' + c.number + (isDone ? ' · closed' : '');
+      btn.title = 'CASE ' + c.number + (isDone ? ' · closed' : '');
       btn.addEventListener('click', function () { openCase(instFor(c)); });
       li.appendChild(btn);
       list.appendChild(li);
@@ -226,7 +284,9 @@
 
     $('case-prompt').textContent = c.prompt || '';
     renderBody(c);
-    show('case');
+    // HQ stays underneath, so a child keeps sight of what is left to do.
+    openSheet('case');
+    $('sheet-case').querySelector('.sheet-body').scrollTop = 0;
   }
 
   function renderBody(c) {
@@ -360,7 +420,7 @@
     $('btn-check').disabled = true;
   }
 
-  $('case-back').addEventListener('click', function () { renderAll(); show('hq'); });
+  $('case-back').addEventListener('click', function () { renderAll(); closeSheet(); });
 
   $('btn-hint').addEventListener('click', function () {
     $('hint-text').textContent = '“' + current.def.hint + '” — Ms. O';
@@ -410,7 +470,7 @@
     if (state.closed.indexOf(c.id) !== -1) {
       renderAll();
       overlay('✅', 'Case closed again', 'This one was already in the file, but Ms. O appreciates the thoroughness.',
-        function () { renderAll(); show('hq'); });
+        function () { renderAll(); closeSheet(); });
       return;
     }
 
@@ -442,7 +502,7 @@
   // ── Gadgets ────────────────────────────────────────────────────────
 
   function renderGadgets() {
-    fillGadgetList($('gadget-list'), false);
+    fillGadgetList($('gadget-list'), true);
     fillGadgetList($('send-list'), true);
   }
 
@@ -471,7 +531,7 @@
       li.querySelector('.gadget-emoji').textContent = g.emoji;
       li.querySelector('.gadget-name').textContent = g.name;
       li.querySelector('.gadget-desc').textContent = g.desc;
-      if (sendable) li.addEventListener('click', function () { startTube(g); });
+      li.addEventListener('click', function () { startTube(g); });
       list.appendChild(li);
     });
   }
@@ -515,13 +575,12 @@
     pendingTube = { gadget: g, code: makeTubeCode(index) };
     $('ticket-code').textContent = pendingTube.code;
     $('ticket-item').textContent = 'Sending: ' + g.name + ' ' + g.emoji;
-    $('tube-ticket').hidden = false;
-    $('tube-ticket').scrollIntoView({ behavior: 'smooth', block: 'center' });
+    openSheet('ticket');
   }
 
   $('btn-ticket-cancel').addEventListener('click', function () {
     pendingTube = null;
-    $('tube-ticket').hidden = true;
+    closeSheet();
   });
 
   $('btn-ticket-confirm').addEventListener('click', function () {
@@ -530,7 +589,7 @@
     if (at !== -1) state.gadgets.splice(at, 1);
     var sent = pendingTube.gadget;
     pendingTube = null;
-    $('tube-ticket').hidden = true;
+    closeSheet();
     save();
     renderAll();
     overlay('🛝', 'Down the tube',
@@ -848,6 +907,7 @@
     renderAll();
     show('squad');
     if (pendingTicket) {
+      openSheet('live');
       liveStatus('connecting', 'Invite received. Tap “Join the channel”.');
       $('live-status').hidden = false;
     }
@@ -912,6 +972,19 @@
       wrap.appendChild(btn);
     });
   }
+
+  $('btn-open-portrait').addEventListener('click', function () { openSheet('portrait'); });
+  $('btn-open-live').addEventListener('click', function () { openSheet('live'); });
+  $('btn-open-share').addEventListener('click', function () { openSheet('share'); });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-close-sheet]') || [],
+    function (b) { b.addEventListener('click', function () { closeSheet(); }); });
+
+  $('sheet-backdrop').addEventListener('click', function () { closeSheet(); });
+
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeSheet();
+  });
 
   $('btn-avatar-random').addEventListener('click', function () {
     setAvatar(AV.randomParams());
@@ -992,9 +1065,9 @@
 
   $('btn-detector').addEventListener('click', function () {
     resetDetector();
-    show('detector');
+    openSheet('detector');
   });
-  $('detector-back').addEventListener('click', function () { show('badge'); });
+  $('detector-back').addEventListener('click', function () { closeSheet(); });
   $('btn-shake').addEventListener('click', function () {
     enableMotion();
     if (oddness >= 100) { resetDetector(); return; }

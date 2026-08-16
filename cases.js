@@ -242,6 +242,9 @@ var CASES = [
         var groups = int(r, 3, 5);
         var per = int(r, 2, 4);
         var thing = pick(r, THINGS);
+        /* One bag per line. Joining with spaces looked tidier but
+           `white-space: pre-line` collapses runs of them, so the grouping
+           the question depends on vanished into one undifferentiated row. */
         var art = [];
         for (var i = 0; i < groups; i++) art.push(thing.one.repeat(per));
         return {
@@ -249,7 +252,7 @@ var CASES = [
           title: 'Ms. O\'s Snack Order',
           dispatch: 'Ms. O wants ' + groups + ' bags with ' + per + ' ' + thing.plural +
                     ' in each one, and she wants them now. Do not get this wrong.',
-          art: art.join('   '),
+          art: art.join('\n'),
           artIsCount: true,
           prompt: 'How many ' + thing.plural + ' altogether?',
           answer: groups * per,

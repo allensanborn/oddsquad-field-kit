@@ -7,7 +7,13 @@ that exercises the wasm; `../test.mjs` covers everything else offline.
 ```sh
 cd .. && python3 -m http.server 8899 &   # serve the kit
 npm install
-npm test
+npm test          # gossip.mjs — two browsers, one gossip topic
+node scan.mjs     # the full party flow: render a QR, decode it, join, sync
 ```
+
+`scan.mjs` is the one that matters: agent B reads the QR off agent A's
+screen with a real barcode decoder, follows it, joins, and receives A's
+progress. No copy-paste anywhere, which is the flow the party actually uses.
+Set `SITE=https://…` to run it against the deployed site.
 
 Needs network access and Google Chrome at the path in `gossip.mjs`.
