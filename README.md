@@ -216,6 +216,54 @@ Two `requestAnimationFrame`s, not one. With a single frame the browser coalesces
 
 **What was not copied:** pokedex.org runs its app in a web worker and patches the DOM through virtual-dom because it renders 700+ sprite cards. This kit has eleven cases and a short roster. Importing that architecture would be cargo-culting a solution to a problem we do not have.
 
+## Signed badges (feature-flagged, off by default)
+
+An experiment in [local digital objects](https://pod.org/): the badge as a credential you hold, that anyone can check offline, with no server involved.
+
+Turn it on with `?pod=1` (it sticks), off with `?pod=0`.
+
+**Ms. O is whoever opens the tube channel.** That phone generates an issuer keypair, publishes the public key in the invite, and issues every agent on the roster a signed badge POD — "badge 7351, Agent Olympia, Senior Agent, 7 cases". Any phone can then verify any badge against a key it already has, offline, forever.
+
+The design decision that makes this mean anything is that **there is an issuer at all**. A phone signing its own badge proves nothing — it could equally sign itself Director. So `verifyBadge` pins the expected issuer and rejects an otherwise perfectly valid self-signed POD. That rejection is the feature; everything else is plumbing.
+
+```js
+const forged = issueBadge(someRandomKey, { ...fields, rank: 'Director of Precinct 13579' });
+verifyBadge(forged)          // → ok: true   (internally consistent!)
+verifyBadge(forged, msOPub)  // → ok: false, "signed by someone who is not Ms. O"
+```
+
+**What this is not: security.** A child who wants a better score can still edit localStorage, and Ms. O's phone will cheerfully issue a badge for whatever the roster claims. It makes a badge *attributable*, not *true*. It is here because it is a good way to learn the technology on a real app, not because it protects anything.
+
+Signing only — no GPC, no zero-knowledge proofs, no proving artifacts. That keeps it honest about offline: a badge can be issued and checked in airplane mode. Selective disclosure ("prove rank ≥ Senior without revealing which agent you are") is the obvious next step and would pull in megabytes of downloadable circuit artifacts.
+
+Numbers: 55 KB gzipped, 259 bytes per badge, 17ms to issue, 12ms to verify.
+
+### Cost when unused
+
+`badges.js` (6 KB) always loads; the POD bundle is dynamically imported and **is not fetched at all** until you actually join a channel — verified in `e2e/flag.mjs`, which walks every screen with the flag both off and on and asserts the bundle never appears in the network log.
+
+### Building it
+
+`pod-pkg/` is committed so the site keeps its no-build-step property:
+
+```sh
+cd pod && npm install
+cd .. && ./build-pod.sh
+```
+
+Two packaging traps, both recorded because they cost real time:
+
+- **`buffer` must be aliased to the npm package explicitly.** Left alone, esbuild treats it as a Node builtin and emits an empty module, so `js-sha256`'s `require('buffer').Buffer` comes back `undefined` and the bundle dies on first use.
+- **The tests run in Chrome, not Node.** That same hashing library takes a Node-only path when `window` is absent, so a Node test would exercise code the app never runs.
+
+### Testing
+
+```sh
+node test-pod.mjs        # 14 checks — issuance, and every forgery I could think of
+node e2e/pod.mjs         # two browsers: Ms. O issues, B verifies, a forgery bounces
+node e2e/flag.mjs        # the flag is honest about what it downloads
+```
+
 ## Files
 
 | File | What it is |
@@ -225,6 +273,10 @@ Two `requestAnimationFrame`s, not one. With a single frame the browser coalesces
 | `cases.js` | Case files, gadgets, ranks, O-names, detector findings — **edit this to change the puzzles** |
 | `avatar.js` | Procedural pixel-portrait generator: template, palettes, packing |
 | `qr.js` | Self-contained QR encoder for squad invites |
+| `badges.js` | Signed-badge feature flag, issuance and verification (off by default) |
+| `pod/` | Build inputs for the POD bundle |
+| `pod-pkg/` | Committed POD bundle, so the site needs no build step |
+| `test-pod.mjs` | POD credential tests, run in Chrome |
 | `test-qr.mjs` | Decodes generated QR codes with a real reader |
 | `sync.js` | The roster CRDT, its wire format, and merge. No transport, on purpose |
 | `app.js` | State, rendering, answer checking, tube codes, roster UI |
@@ -272,7 +324,7 @@ Add or remove cases freely — the progress bar, badge stamps, and rank threshol
 node test.mjs
 ```
 
-50 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
+55 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
 
 - **the app rejecting a correct answer.** Every case is solved by driving its real widgets — tapping keypad keys, toggling option tiles, ordering chips — and then the real check handler. Wrong answers must bounce without closing the case, and a case must be retryable after one.
 - **art that contradicts the answer.** A `❓` in the art has to *be* the answer. In a sequence it must be last and the sequence must continue into it (counting repeated emoji, so `🥪🥪` reads as 2); in an equation, substituting the answer must make the equation true. Checked across every generated instance of every variant, not one literal.

@@ -57,7 +57,7 @@ const win = {
     clear: () => store.clear(),
   },
   navigator: {},
-  location: { protocol: 'file:' },
+  location: { protocol: 'file:', search: '', hash: '', pathname: '/', origin: 'http://x' },
   // Sheets animate behind a double rAF; running callbacks straight through
   // keeps the tests synchronous without changing the code under test.
   requestAnimationFrame: (fn) => { fn(); return 0; },
@@ -79,6 +79,7 @@ const here = new URL('.', import.meta.url).pathname;
 vm.runInContext(readFileSync(here + 'cases.js', 'utf8'), ctx, { filename: 'cases.js' });
 vm.runInContext(readFileSync(here + 'avatar.js', 'utf8'), ctx, { filename: 'avatar.js' });
 vm.runInContext(readFileSync(here + 'sync.js', 'utf8'), ctx, { filename: 'sync.js' });
+vm.runInContext(readFileSync(here + 'badges.js', 'utf8'), ctx, { filename: 'badges.js' });
 vm.runInContext(readFileSync(here + 'app.js', 'utf8'), ctx, { filename: 'app.js' });
 
 const kit = win.__oddsquad;
@@ -782,6 +783,44 @@ ok('a customised portrait rides the wire and a default costs nothing', () => {
   assert.equal(fancy, 'OSQ1~7351.2.7.9042');
   assert.equal(SYNC.decode(fancy)['7351'].av, 9042);
   assert.equal(SYNC.decode(plain)['7351'].av, null);
+});
+
+console.log('\nsigned badges (feature flag)');
+
+const CRED = win.OS_BADGES;
+
+
+ok('the flag is off by default, so nothing is loaded', () => {
+  assert.equal(CRED.enabled(), false, 'PODs are on without being asked for');
+  assert.equal(CRED.loaded(), false, 'the POD bundle was fetched with the flag off');
+});
+
+ok('badge messages are distinguishable from roster messages', () => {
+  // Both ride the same gossip topic, so the receiver has to tell them
+  // apart without guessing or a roster gets parsed as a badge.
+  const roster = SYNC.encode({ '7351': { badge: '7351', o: 2, mask: 7, av: null } });
+  assert.equal(CRED.unpack(roster), null, 'a roster was read as badges');
+  assert.equal(SYNC.decode(CRED.pack(['x'])), null, 'badges were read as a roster');
+});
+
+ok('badge messages round-trip through the wire format', () => {
+  const wire = ['{"v":1}', '{"v":1,"a":2}'];
+  assert.deepEqual(CRED.unpack(CRED.pack(wire)), wire);
+  for (const junk of ['', 'OSB1~', 'OSB1~{', 'OSB1~{"a":1}', 'nope']) {
+    assert.equal(CRED.unpack(junk), null, `accepted ${JSON.stringify(junk)}`);
+  }
+});
+
+ok('with the flag off the roster reports nobody as verified', () => {
+  assert.equal(CRED.isVerified('7351'), false);
+  assert.equal(CRED.badgeFor('7351'), null);
+});
+
+ok('turning the flag on does not by itself verify anyone', () => {
+  CRED.setEnabled(true);
+  assert.equal(CRED.enabled(), true);
+  assert.equal(CRED.isVerified('7351'), false, 'the flag alone marked someone verified');
+  CRED.setEnabled(false);
 });
 
 console.log('\nlocal entry');

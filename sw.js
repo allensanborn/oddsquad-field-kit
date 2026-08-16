@@ -3,7 +3,7 @@
    is the point: once a phone has loaded it once, the party can happen in
    a basement with no signal. Bump CACHE to ship an update. */
 
-var CACHE = 'oddsquad-field-kit-v5';
+var CACHE = 'oddsquad-field-kit-v6';
 var ASSETS = [
   './',
   'index.html',
@@ -12,6 +12,7 @@ var ASSETS = [
   'avatar.js',
   'qr.js',
   'sync.js',
+  'badges.js',
   'app.js',
   'icon.svg',
   'manifest.webmanifest',
@@ -50,7 +51,7 @@ self.addEventListener('fetch', function (e) {
            would turn a fast first load into a slow one for the majority of
            guests who never switch live sync on. Cache it once somebody
            actually opts in, so the second visit is instant. */
-        if (res && res.ok && /\/(live\.js|net-pkg\/)/.test(url.pathname)) {
+        if (res && res.ok && /\/(live\.js|net-pkg\/|pod-pkg\/)/.test(url.pathname)) {
           var copy = res.clone();
           caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
         }

@@ -647,7 +647,10 @@
   // ── Squad roster ───────────────────────────────────────────────────
 
   var SYNC = window.OS_SYNC;
+  var BADGES = window.OS_BADGES;
   var roster = SYNC.loadRoster();
+
+  BADGES.readFlagFromUrl();
 
   /* Your own row is always taken from local state rather than merged in
      from a roster file. Everyone else's is a union, which can only ever
@@ -679,6 +682,9 @@
         codename: DATA.O_NAMES[e.o] || 'Agent',
         closed: SYNC.countBits(e.mask),
         avatar: e.av,
+        rank: rankFor(SYNC.countBits(e.mask)),
+        portrait: e.av,
+        verified: BADGES.enabled() && BADGES.isVerified(b),
         isMe: !!mine && b === mine.badge,
       };
     });
@@ -714,6 +720,13 @@
               r.isMe ? myAvatarParams() : avatarFor(r.badge, r.avatar), 4);
       li.querySelector('.roster-name').textContent =
         'Agent ' + r.codename + (r.isMe ? ' (you)' : '');
+      if (r.verified) {
+        var mark = document.createElement('span');
+        mark.className = 'roster-verified';
+        mark.textContent = '✓';
+        mark.title = 'Badge issued and signed by Ms. O';
+        li.querySelector('.roster-name').appendChild(mark);
+      }
       li.querySelector('.roster-badge').textContent = '13579-' + r.badge;
       li.querySelector('.roster-score').textContent = r.closed + '/' + CASES.length;
       list.appendChild(li);
@@ -802,6 +815,49 @@
 
   function snapshot() { return SYNC.encode(currentRoster()); }
 
+  /* Ms. O is whoever opened the channel. Only that phone holds a private
+     key, and it issues a badge for every agent it can see, including
+     itself. Everyone else verifies against the public key that arrived
+     with the invite they accepted. */
+  var isIssuer = false;
+
+  function rosterRows() {
+    var all = currentRoster();
+    return Object.keys(all).map(function (b) {
+      var e = all[b];
+      return {
+        badge: b,
+        codename: DATA.O_NAMES[e.o] || 'Agent',
+        closed: SYNC.countBits(e.mask),
+        rank: rankFor(SYNC.countBits(e.mask)),
+        portrait: e.av,
+      };
+    });
+  }
+
+  function issueBadges() {
+    if (!BADGES.enabled() || !isIssuer || !live) return;
+    BADGES.issueAll(rosterRows()).then(function (wire) {
+      live.broadcast(BADGES.pack(wire));
+    }).catch(function () { /* badges are an extra; never break the party */ });
+  }
+
+  function onBadgeMessage(text) {
+    var list = BADGES.unpack(text);
+    if (!list) return false;
+    if (!BADGES.enabled()) return true;
+
+    BADGES.load().then(function () {
+      var changed = false;
+      list.forEach(function (wire) {
+        var res = BADGES.accept(wire);
+        if (res && res.ok) changed = true;
+      });
+      if (changed) renderAll();
+    }).catch(function () {});
+    return true;
+  }
+
   async function goLive(ticket) {
     if (live) return;
     $('live-idle').hidden = true;
@@ -815,8 +871,14 @@
         onStatus: function (kind, text) { liveStatus(kind, text); },
         onEvent: function (ev, peerCount) {
           if (ev.type === 'roster') {
-            var incoming = SYNC.decode(ev.text);
-            if (incoming && ingestRoster(incoming)) renderAll();
+            // One channel, two kinds of payload; the prefix says which.
+            if (!onBadgeMessage(ev.text)) {
+              var incoming = SYNC.decode(ev.text);
+              if (incoming && ingestRoster(incoming)) {
+                renderAll();
+                issueBadges();
+              }
+            }
           }
           liveStatus('live', peerCount === 0
             ? 'Connected. Waiting for other agents…'
@@ -824,9 +886,26 @@
         },
       });
 
-      var url = location.origin + location.pathname + '#squad=' + live.ticket;
+      isIssuer = !ticket;
+
+      var extra = '';
+      if (BADGES.enabled() && isIssuer) {
+        // Publishing the issuer key in the invite is what lets a guest
+        // verify badges without ever contacting Ms. O again.
+        try {
+          await BADGES.ensureIssuerKey();
+          var pub = BADGES.issuerPublicKey();
+          if (pub) {
+            BADGES.setExpectedIssuer(pub);
+            extra = '&iss=' + encodeURIComponent(pub);
+          }
+        } catch (e) { /* carry on without credentials */ }
+      }
+
+      var url = location.origin + location.pathname + '#squad=' + live.ticket + extra;
       $('live-invite').value = url;
       $('live-panel').hidden = false;
+      issueBadges();
 
       /* The QR is the join flow that actually works at a party. The ticket
          is ~170 characters, so nobody is typing it and passing one phone
@@ -884,8 +963,16 @@
     // joining pulls down about a megabyte, which is not something to do to
     // somebody's phone without them tapping a button.
     if (frag.indexOf('squad=') === 0) {
-      pendingTicket = frag.slice('squad='.length);
+      var rest = frag.slice('squad='.length);
+      var iss = null;
+      var amp = rest.indexOf('&iss=');
+      if (amp !== -1) {
+        iss = decodeURIComponent(rest.slice(amp + 5));
+        rest = rest.slice(0, amp);
+      }
+      pendingTicket = rest;
       $('live-ticket-in').value = pendingTicket;
+      if (iss && BADGES.enabled()) BADGES.setExpectedIssuer(iss);
       handled = true;
     } else if (frag.indexOf(SYNC.TAG) !== -1) {
       var incoming = SYNC.decode(frag);
@@ -915,8 +1002,30 @@
 
   // ── Badge ──────────────────────────────────────────────────────────
 
+  function renderCredential() {
+    var row = $('badge-cred');
+    if (!BADGES.enabled()) { row.hidden = true; return; }
+    row.hidden = false;
+
+    var mine = BADGES.badgeFor(state.badge);
+    var mark = $('badge-cred-mark');
+    if (mine) {
+      mark.textContent = '✓';
+      mark.className = 'badge-cred-mark is-ok';
+      $('badge-cred-text').textContent =
+        'Signed by Ms. O as ' + mine.rank + ', ' + mine.cases + ' cases';
+    } else {
+      mark.textContent = '◌';
+      mark.className = 'badge-cred-mark';
+      $('badge-cred-text').textContent = BADGES.expectedIssuer()
+        ? 'Waiting for Ms. O to issue your badge'
+        : 'Join a tube channel to get an issued badge';
+    }
+  }
+
   function renderBadge() {
     AV.draw($('badge-avatar'), myAvatarParams(), 8);
+    renderCredential();
     renderAvatarPicker();
     $('badge-codename').textContent = 'Agent ' + state.codename;
     $('badge-realname').textContent = 'also known as ' + state.realName;
@@ -1006,6 +1115,7 @@
     if (!window.confirm('Turn in your badge and wipe this agent?')) return;
     state = blank();
     resetInstances();
+    BADGES.forget();
     save();
     $('recruit-name').value = '';
     show('swearin');
@@ -1123,6 +1233,7 @@
       save(); renderAll(); show('badge');
     },
     save: save,
+    badges: BADGES,
   };
 
   importFromUrl();

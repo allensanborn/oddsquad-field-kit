@@ -465,6 +465,20 @@ body {
 .live-pip.is-error { color: var(--red); }
 @keyframes pulse { 50% { opacity: .3; } }
 
+/* ── Signed badge credential (feature-flagged) ────────── */
+.badge-cred {
+  display: flex; align-items: center; gap: 8px;
+  margin-top: 12px; padding-top: 12px;
+  border-top: 1px solid var(--navy-600);
+  font-size: 12.5px; color: var(--ink-dim);
+}
+.badge-cred-mark { font-size: 14px; }
+.badge-cred-mark.is-ok { color: var(--green); }
+.badge-cred-mark.is-bad { color: var(--red); }
+.roster-verified {
+  color: var(--green); font-size: 12px; margin-left: 5px;
+}
+
 /* ── Pixel portraits ──────────────────────────────────── */
 /* Every avatar canvas must stay hard-edged; smoothing turns 16x16 pixel
    art into mush the moment it is scaled up. */
