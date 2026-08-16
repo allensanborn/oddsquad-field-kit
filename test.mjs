@@ -84,56 +84,131 @@ const { CASES, GADGETS, RANKS, O_NAMES } = win.OS_DATA;
 let checks = 0;
 const ok = (label, fn) => { fn(); checks++; console.log('  ok  ' + label); };
 
-console.log('\ncase data');
+console.log('\ncase data (generated instances, not literals)');
 
-ok('every case declares a gadget that exists', () => {
-  for (const c of CASES) {
-    assert(GADGETS.some((g) => g.id === c.gadget), `${c.id} → unknown gadget ${c.gadget}`);
+const { buildCase } = win.OS_DATA;
+
+// A spread of realistic badge numbers, so every variant of every slot gets
+// exercised many times over rather than once.
+const BADGES = [];
+for (let n = 1001; n <= 9999; n += 37) BADGES.push(String(n));
+
+// Every concrete problem the whole badge space can produce.
+const ALL = [];
+for (const badge of BADGES) {
+  for (const slot of CASES) ALL.push({ badge, slot, inst: buildCase(slot, badge) });
+}
+
+ok(`every slot builds for every badge (${ALL.length} instances)`, () => {
+  for (const { badge, slot, inst } of ALL) {
+    assert(inst, `${slot.id} built nothing for badge ${badge}`);
+    assert(inst.kind, `${slot.id}/${badge} has no kind`);
+    assert(inst.title && inst.title.length > 3, `${slot.id}/${badge} has no title`);
+    assert(inst.dispatch && inst.dispatch.length > 10, `${slot.id}/${badge} has no dispatch`);
+    assert(inst.hint && inst.hint.length > 10, `${slot.id}/${badge} has no hint`);
+    assert.equal(inst.id, slot.id);
+    assert.equal(inst.gadget, slot.gadget);
   }
 });
 
-ok('choice answers are actually among the options', () => {
-  for (const c of CASES.filter((x) => x.kind === 'choice')) {
-    assert(c.options.includes(c.answer), `${c.id}: "${c.answer}" is not an option`);
+ok('the same badge always rebuilds the identical problem', () => {
+  // A reload must not hand a child a different question mid-case.
+  for (const badge of BADGES.slice(0, 40)) {
+    for (const slot of CASES) {
+      assert.deepEqual(buildCase(slot, badge), buildCase(slot, badge),
+        `${slot.id} is not stable for badge ${badge}`);
+    }
   }
 });
 
-ok('multi answers are a real subset of the options', () => {
-  for (const c of CASES.filter((x) => x.kind === 'multi')) {
-    for (const a of c.answer) assert(c.options.includes(a), `${c.id}: ${a} is not an option`);
+ok('neighbouring agents mostly get different problems', () => {
+  // The whole point: two kids at a table should not be able to copy.
+  for (const slot of CASES.filter((c) => c.variants.length > 1 || c.id !== 'c11')) {
+    const seen = new Set(BADGES.map((b) => JSON.stringify(buildCase(slot, b))));
+    if (slot.id === 'c11') continue;      // partner case is badge arithmetic
+    assert(seen.size > 5,
+      `${slot.id} only produces ${seen.size} distinct problems across ${BADGES.length} badges`);
+  }
+  const total = CASES.filter((c) => c.id !== 'c11')
+    .map((slot) => new Set(BADGES.map((b) => JSON.stringify(buildCase(slot, b)))).size);
+  console.log(`      (distinct problems per slot: ${total.join(', ')})`);
+});
+
+ok('every slot declares a gadget that exists, exactly once', () => {
+  const used = CASES.map((c) => c.gadget);
+  for (const g of used) assert(GADGETS.some((x) => x.id === g), `unknown gadget ${g}`);
+  assert.equal(new Set(used).size, used.length, 'two slots award the same gadget');
+});
+
+ok('choice answers are always among the options', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.kind === 'choice')) {
+    assert(inst.options.includes(inst.answer),
+      `${slot.id}/${badge}: "${inst.answer}" is not among ${JSON.stringify(inst.options)}`);
+    assert.equal(new Set(inst.options).size, inst.options.length,
+      `${slot.id}/${badge}: duplicate options make the answer ambiguous`);
   }
 });
 
-ok('the odd/even case really lists only the odd numbers', () => {
-  const c = CASES.find((x) => x.id === 'c1');
-  assert.deepEqual(c.answer.slice().sort(), c.options.filter((n) => n % 2 === 1).sort());
-});
-
-ok('the ordering case answer is the sorted options', () => {
-  for (const c of CASES.filter((x) => x.kind === 'order')) {
-    assert.deepEqual(c.answer, c.options.slice().sort((a, b) => a - b));
+ok('multi answers are a real, non-empty subset of the options', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.kind === 'multi')) {
+    assert(inst.answer.length > 0, `${slot.id}/${badge}: nothing to select`);
+    assert(inst.answer.length < inst.options.length,
+      `${slot.id}/${badge}: every option is correct, which teaches nothing`);
+    for (const a of inst.answer) {
+      assert(inst.options.includes(a), `${slot.id}/${badge}: ${a} is not an option`);
+    }
+    assert.equal(new Set(inst.options).size, inst.options.length,
+      `${slot.id}/${badge}: duplicate options`);
   }
 });
 
-ok('the counting case art holds exactly the answer many pies', () => {
-  const c = CASES.find((x) => x.id === 'c2');
-  assert.equal([...c.art].filter((ch) => ch === '🥧').length, c.answer);
-});
-
-ok('every case has a hint and a dispatch', () => {
-  for (const c of CASES) {
-    assert(c.hint && c.hint.length > 10, `${c.id} has no usable hint`);
-    assert(c.dispatch && c.dispatch.length > 10, `${c.id} has no dispatch`);
+ok('odd/even sorting really selects the odd or even numbers', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.kind === 'multi')) {
+    const wantOdd = /ODD/.test(inst.dispatch);
+    const expected = inst.options.filter((n) => (n % 2 === 1) === wantOdd);
+    assert.deepEqual(inst.answer.slice().sort((a, b) => a - b),
+                     expected.slice().sort((a, b) => a - b),
+                     `${slot.id}/${badge}: answer does not match the ${wantOdd ? 'odd' : 'even'} numbers`);
   }
 });
 
-/* The art is the only instruction a pre-reader gets, so when it ends in a
-   ❓ that ❓ has to be the answer — not an intermediate step. c6 originally
-   showed "🥪 → 🥪🥪 → ❓", which under its own rule reads as 4 while the
-   accepted answer was 16. These two checks encode the convention that every
-   other case already followed. */
+ok('ordering answers are a correct sort of the options', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.kind === 'order')) {
+    assert.deepEqual(inst.answer.slice().sort((a, b) => a - b),
+                     inst.options.slice().sort((a, b) => a - b),
+                     `${slot.id}/${badge}: answer is not a permutation of the options`);
+    const asc = inst.answer.every((v, i) => i === 0 || v > inst.answer[i - 1]);
+    const desc = inst.answer.every((v, i) => i === 0 || v < inst.answer[i - 1]);
+    assert(asc || desc, `${slot.id}/${badge}: answer is in no particular order`);
+    assert.equal(new Set(inst.options).size, inst.options.length,
+      `${slot.id}/${badge}: duplicate values make the order ambiguous`);
+  }
+});
 
-// '🥪🥪' -> 2, '12' -> 12, '🔺' -> '🔺'
+ok('counting art holds exactly as many items as the answer', () => {
+  const counted = ALL.filter((x) => x.inst.artIsCount);
+  assert(counted.length > 0, 'no counting cases were generated at all');
+  for (const { badge, slot, inst } of counted) {
+    const items = Array.from(inst.art).filter((ch) => ch.trim() && ch !== '\u{fe0f}');
+    assert.equal(items.length, inst.answer,
+      `${slot.id}/${badge}: art shows ${items.length} items but the answer is ${inst.answer}`);
+  }
+});
+
+ok('answers are whole, positive and small enough for the keypad', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.kind === 'number')) {
+    assert(Number.isInteger(inst.answer), `${slot.id}/${badge}: ${inst.answer} is not whole`);
+    assert(inst.answer > 0, `${slot.id}/${badge}: ${inst.answer} is not positive`);
+    assert(inst.answer < 1000000, `${slot.id}/${badge}: ${inst.answer} overflows the keypad`);
+  }
+});
+
+/* House rule: a ❓ marks the answer. In a sequence it goes last and the
+   sequence must continue into the answer; in an equation it can sit
+   anywhere, but substituting the answer has to make the equation true.
+   An earlier hand-written case showed "🥪 → 🥪🥪 → ❓" and accepted 16
+   while the art pointed at 4, which is the bug these encode. */
+
 function artValue(tok) {
   if (/^-?\d+$/.test(tok)) return Number(tok);
   const chars = Array.from(tok);
@@ -141,71 +216,86 @@ function artValue(tok) {
   return tok;
 }
 
-function artTokens(art) {
-  return String(art).split(/→|\s+/).map((t) => t.trim()).filter(Boolean);
-}
+const artTokens = (art) => String(art).split(/→|\s+/).map((t) => t.trim()).filter(Boolean);
 
-ok('a ❓ in the art is always the last thing shown', () => {
-  for (const c of CASES.filter((x) => x.art && x.art.includes('❓'))) {
-    const toks = artTokens(c.art);
-    assert.equal(toks[toks.length - 1], '❓',
-      `${c.id}: ❓ is not the final token of "${c.art}"`);
-    assert.equal(toks.filter((t) => t === '❓').length, 1,
-      `${c.id}: more than one ❓, so it cannot mark a single answer`);
+ok('a ❓ appears at most once in any art', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.inst.art)) {
+    const n = Array.from(inst.art).filter((c) => c === '❓').length;
+    assert(n <= 1, `${slot.id}/${badge}: ${n} question marks cannot mark one answer`);
   }
 });
 
-ok('the art sequence actually continues into the stated answer', () => {
-  for (const c of CASES.filter((x) => x.art && x.art.includes('❓'))) {
-    const shown = artTokens(c.art).slice(0, -1).map(artValue);
+ok('an equation with a ❓ is true once the answer is substituted', () => {
+  const eqs = ALL.filter((x) => x.inst.art && x.inst.art.includes('❓') && x.inst.art.includes('='));
+  assert(eqs.length > 0, 'no equation cases were generated');
+  for (const { badge, slot, inst } of eqs) {
+    const filled = inst.art.replace('❓', String(inst.answer));
+    const [lhs, rhs] = filled.split('=').map((s) => s.trim());
+    const value = (expr) => {
+      const m = expr.match(/^(\d+)\s*([+\u2212\-\u00d7x*\u00f7\/])\s*(\d+)$/);
+      if (!m) return Number(expr);
+      const [a, op, b] = [Number(m[1]), m[2], Number(m[3])];
+      if (op === '+') return a + b;
+      if (op === '\u2212' || op === '-') return a - b;
+      if (op === '\u00d7' || op === 'x' || op === '*') return a * b;
+      return a / b;
+    };
+    assert.equal(value(lhs), value(rhs),
+      `${slot.id}/${badge}: "${filled}" is not a true statement`);
+  }
+});
 
-    if (typeof c.answer === 'number') {
+ok('a sequence with a ❓ continues into the answer', () => {
+  const seqs = ALL.filter((x) => x.inst.art && x.inst.art.includes('❓') && !x.inst.art.includes('='));
+  assert(seqs.length > 0, 'no sequence cases were generated');
+  for (const { badge, slot, inst } of seqs) {
+    const toks = artTokens(inst.art);
+    assert.equal(toks[toks.length - 1], '❓',
+      `${slot.id}/${badge}: ❓ is not the final token of "${inst.art}"`);
+    const shown = toks.slice(0, -1).map(artValue);
+
+    if (typeof inst.answer === 'number') {
       assert(shown.length >= 2 && shown.every((v) => typeof v === 'number'),
-        `${c.id}: numeric answer but the art is not a numeric sequence`);
-
+        `${slot.id}/${badge}: numeric answer but the art is not a numeric sequence`);
       const diffs = shown.slice(1).map((v, i) => v - shown[i]);
       const ratios = shown.slice(1).map((v, i) => v / shown[i]);
       const same = (xs) => xs.every((x) => x === xs[0]);
-
       const arithmetic = same(diffs) ? shown[shown.length - 1] + diffs[0] : null;
       const geometric = same(ratios) ? shown[shown.length - 1] * ratios[0] : null;
-
-      assert(c.answer === arithmetic || c.answer === geometric,
-        `${c.id}: art "${c.art}" continues to ` +
-        `${arithmetic ?? 'n/a'} (adding) or ${geometric ?? 'n/a'} (multiplying), ` +
-        `but the answer is ${c.answer}`);
+      assert(inst.answer === arithmetic || inst.answer === geometric,
+        `${slot.id}/${badge}: art "${inst.art}" continues to ${arithmetic ?? 'n/a'} (adding) ` +
+        `or ${geometric ?? 'n/a'} (multiplying), but the answer is ${inst.answer}`);
     } else {
-      // A repeating pattern: the answer is whatever one period back shows.
       let period = 0;
       for (let p = 1; p <= shown.length / 2; p++) {
         if (shown.every((v, i) => i < p || v === shown[i - p])) { period = p; break; }
       }
-      assert(period > 0, `${c.id}: art "${c.art}" has no repeating period`);
-      assert.equal(c.answer, shown[shown.length - period],
-        `${c.id}: the pattern predicts ${shown[shown.length - period]}, not ${c.answer}`);
+      assert(period > 0, `${slot.id}/${badge}: art "${inst.art}" has no repeating period`);
+      assert.equal(inst.answer, shown[shown.length - period],
+        `${slot.id}/${badge}: the pattern predicts ${shown[shown.length - period]}, not ${inst.answer}`);
     }
   }
 });
 
-ok('the doubling case really doubles, and the zap count matches', () => {
-  const c = CASES.find((x) => x.id === 'c6');
-  const shown = artTokens(c.art).slice(0, -1).map(Number);
-
-  assert.deepEqual(shown, [1, 2, 4, 8], 'the visible chain is not 1, 2, 4, 8');
-  shown.slice(1).forEach((v, i) => {
-    assert.equal(v, shown[i] * 2, `${shown[i]} -> ${v} is not a doubling`);
-  });
-  assert.equal(c.answer, shown[shown.length - 1] * 2);
-  assert.equal(c.answer, Math.pow(2, 4), 'four doublings from 1 should be 16');
-
-  // "the 4th zap" in the prompt has to be the same 4 as the maths.
-  const stated = Number((c.prompt.match(/(\d+)/) || [])[1]);
-  assert.equal(Math.log2(c.answer / shown[0]), stated,
-    `prompt says zap ${stated} but the answer is ${Math.log2(c.answer / shown[0])} doublings in`);
-
-  // The hint must not trail off mid-sequence the way the old one did.
-  assert(!/\d\s*,\s*\d.*…/.test(c.hint),
-    'the hint enumerates a sequence and trails off, which invites an off-by-one');
+ok('the lineup clues single out exactly one suspect', () => {
+  for (const { badge, slot, inst } of ALL.filter((x) => x.slot.id === 'c9')) {
+    const rows = inst.art.split('\n').map((line) => {
+      const m = line.match(/^(.*) — badge (\d+)$/);
+      return { who: m[1], badge: Number(m[2]) };
+    });
+    const wantOdd = /ODD/.test(inst.dispatch);
+    const bigger = /BIGGER than (\d+)/.exec(inst.dispatch);
+    const smaller = /SMALLER than (\d+)/.exec(inst.dispatch);
+    const guilty = rows.filter((x) => {
+      const parityOk = (x.badge % 2 === 1) === wantOdd;
+      const sizeOk = bigger ? x.badge > Number(bigger[1]) : x.badge < Number(smaller[1]);
+      return parityOk && sizeOk;
+    });
+    assert.equal(guilty.length, 1,
+      `${slot.id}/${badge}: ${guilty.length} suspects fit the clues, not 1`);
+    assert.equal(guilty[0].who, inst.answer,
+      `${slot.id}/${badge}: clues point at ${guilty[0].who}, answer says ${inst.answer}`);
+  }
 });
 
 console.log('\nidentity');
@@ -352,6 +442,10 @@ console.log('\ncase solving (drives the real answer checker)');
 const fire = (el) => (el._on.click || []).forEach((f) => f({}));
 const el = (id) => byId.get(id);
 
+// The problem a case renders depends on who is sworn in, so tests have to
+// ask for the same instance the app built.
+const instOf = (slot) => buildCase(slot, kit.state.badge);
+
 function closeOverlay() {
   const btn = el('overlay-close');
   if (btn && typeof btn.onclick === 'function') btn.onclick();
@@ -373,30 +467,28 @@ const KEYPAD = { 1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 9: 8, 0: 10 };
 const CLEAR = 9;
 
 function typeNumber(value) {
-  const body = el('case-body');
-  const pad = body.children[1];
+  const pad = el('case-body').children[1];
   fire(pad.children[CLEAR]);
   for (const digit of String(value)) fire(pad.children[KEYPAD[digit]]);
 }
 
-// Produce the interaction a child would perform for a given answer.
-function enter(c, answer) {
+// Perform the interaction a child would perform for a given answer.
+function enter(inst, answer) {
   const body = el('case-body');
-  if (c.kind === 'choice') {
-    fire(body.children[0].children[c.options.indexOf(answer)]);
-  } else if (c.kind === 'multi') {
-    // Deselect everything first so repeated attempts do not accumulate.
+  if (inst.kind === 'choice') {
+    fire(body.children[0].children[inst.options.indexOf(answer)]);
+  } else if (inst.kind === 'multi') {
     const grid = body.children[0];
-    c.options.forEach((opt, i) => {
+    inst.options.forEach((opt, i) => {
       if (grid.children[i].getAttribute('aria-pressed') === 'true') fire(grid.children[i]);
     });
-    answer.forEach((v) => fire(grid.children[c.options.indexOf(v)]));
-  } else if (c.kind === 'number' || c.kind === 'partner') {
+    answer.forEach((v) => fire(grid.children[inst.options.indexOf(v)]));
+  } else if (inst.kind === 'number' || inst.kind === 'partner') {
     typeNumber(answer);
-  } else if (c.kind === 'order') {
+  } else if (inst.kind === 'order') {
     const tray = body.children[0], row = body.children[1];
     while (tray.children.length) fire(tray.children[0]);
-    answer.forEach((v) => fire(row.children[c.options.indexOf(v)]));
+    answer.forEach((v) => fire(row.children[inst.options.indexOf(v)]));
   }
 }
 
@@ -405,73 +497,93 @@ function check() {
   return el('verdict').className;
 }
 
-ok('every case accepts its own correct answer', () => {
-  store.clear();
-  swearIn('Ruby');
+// A plausible wrong answer, derived from the instance rather than hardcoded.
+function wrongFor(inst) {
+  if (inst.kind === 'choice') return inst.options.find((o) => o !== inst.answer);
+  if (inst.kind === 'multi') {
+    return inst.answer.length > 1
+      ? inst.answer.slice(0, -1)
+      : [inst.options.find((o) => inst.answer.indexOf(o) === -1)];
+  }
+  if (inst.kind === 'order') return inst.answer.slice().reverse();
+  return inst.answer + 1;
+}
 
-  CASES.forEach((c, i) => {
-    openCase(i);
+ok('every case accepts its own correct answer, for several different agents', () => {
+  // Different agents get different problems, so solving once proves little.
+  for (const who of ['Ruby', 'Sam', 'Ada', 'Jonah', 'Priya']) {
+    store.clear();
+    swearIn(who);
 
-    let answer = c.answer;
-    if (c.kind === 'partner') {
-      // No partner yet, so take Ms. O's loaner and reopen the case.
-      fire(el('case-body').children[0].children[1]);
-      answer = Number(kit.state.badge) + Number(kit.state.partner);
-    }
+    CASES.forEach((slot, i) => {
+      openCase(i);
+      const inst = instOf(slot);
 
-    enter(c, answer);
-    assert.equal(check(), 'verdict is-good',
-      `${c.id} (${c.title}) rejected its own answer: ${el('verdict').textContent}`);
-    closeOverlay();
-  });
+      let answer = inst.answer;
+      if (inst.kind === 'partner') {
+        fire(el('case-body').children[0].children[1]);   // borrow Ms. O's loaner
+        answer = Number(kit.state.badge) + Number(kit.state.partner);
+      }
 
-  assert.equal(kit.state.closed.length, CASES.length, 'not every case got filed');
+      enter(inst, answer);
+      assert.equal(check(), 'verdict is-good',
+        `${who}: ${slot.id} (${inst.title}) rejected its own answer: ${el('verdict').textContent}`);
+      closeOverlay();
+    });
+
+    assert.equal(kit.state.closed.length, CASES.length, `${who}: not every case got filed`);
+  }
 });
 
 ok('a wrong answer is rejected and does not close the case', () => {
-  store.clear();
-  swearIn('Sam');
+  for (const who of ['Sam', 'Ada']) {
+    store.clear();
+    swearIn(who);
 
-  const wrong = {
-    c1: [3], c2: 8, c3: '🔺', c4: 24, c5: 7,
-    c6: 8, c7: 'Equal Evan', c8: [23, 18, 14, 9, 7],
-  };
-
-  CASES.filter((c) => wrong[c.id] !== undefined).forEach((c) => {
-    openCase(CASES.indexOf(c));
-    enter(c, wrong[c.id]);
-    assert.equal(check(), 'verdict is-bad', `${c.id} accepted a wrong answer`);
-    assert.equal(kit.state.closed.indexOf(c.id), -1, `${c.id} closed on a wrong answer`);
-  });
+    CASES.forEach((slot, i) => {
+      const inst = instOf(slot);
+      if (inst.kind === 'partner') return;
+      openCase(i);
+      enter(inst, wrongFor(inst));
+      assert.equal(check(), 'verdict is-bad', `${who}: ${slot.id} accepted a wrong answer`);
+      assert.equal(kit.state.closed.indexOf(slot.id), -1,
+        `${who}: ${slot.id} closed on a wrong answer`);
+    });
+  }
 });
 
-ok('the doubling case rejects both of its near-misses', () => {
-  // 4 is what the old art pointed at; 8 is what the old hint's "1, 2, 4, …"
-  // led a child to count. Both must bounce, and 16 must land.
+ok('the zap case rejects the answers its old art used to imply', () => {
+  // The original bug: art showed 1 -> 2 -> ? and accepted only 16, so a
+  // child could reach 4 (from the picture) or 8 (from the hint). Whatever
+  // this agent's chain is, only the true continuation may pass.
   store.clear();
   swearIn('Ruby');
-  const c = CASES.find((x) => x.id === 'c6');
-  const i = CASES.indexOf(c);
+  const slot = CASES.find((c) => c.id === 'c8');
+  const inst = instOf(slot);
+  const shown = inst.art.split('→').slice(0, -1).map((t) => Number(t.trim()));
+  const i = CASES.indexOf(slot);
 
-  for (const nearMiss of [2, 4, 8, 32]) {
+  for (const nearMiss of shown.concat([inst.answer + 1, inst.answer * 2])) {
+    if (nearMiss === inst.answer) continue;
     openCase(i);
-    enter(c, nearMiss);
-    assert.equal(check(), 'verdict is-bad', `c6 accepted ${nearMiss}`);
+    enter(inst, nearMiss);
+    assert.equal(check(), 'verdict is-bad', `c8 accepted ${nearMiss}, answer is ${inst.answer}`);
   }
 
   openCase(i);
-  enter(c, 16);
-  assert.equal(check(), 'verdict is-good', 'c6 rejected 16');
+  enter(inst, inst.answer);
+  assert.equal(check(), 'verdict is-good', `c8 rejected its own answer ${inst.answer}`);
 });
 
 ok('a case can be retried after a wrong answer', () => {
   store.clear();
   swearIn('Ruby');
-  const c = CASES[3];
+  const slot = CASES[3];
+  const inst = instOf(slot);
   openCase(3);
-  enter(c, 99);
+  enter(inst, wrongFor(inst));
   assert.equal(check(), 'verdict is-bad');
-  enter(c, c.answer);
+  enter(inst, inst.answer);
   assert.equal(check(), 'verdict is-good', 'could not recover after a wrong answer');
   closeOverlay();
 });
@@ -481,9 +593,10 @@ ok('closing cases earns gadgets and promotions', () => {
   swearIn('Ruby');
   assert.equal(kit.rankFor(0), RANKS[0].name);
 
-  CASES.slice(0, 4).forEach((c, i) => {
+  CASES.slice(0, 4).forEach((slot, i) => {
     openCase(i);
-    enter(c, c.answer);
+    const inst = instOf(slot);
+    enter(inst, inst.answer);
     check();
     closeOverlay();
   });

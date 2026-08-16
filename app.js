@@ -20,6 +20,19 @@
   var current = null;   // the case being worked, plus its scratch answer
   var pendingTube = null;
 
+  /* A case slot builds a different concrete problem per agent, seeded by
+     badge number, so neighbours cannot copy answers. Cached because the
+     build must be stable within a session: the HQ list, the case screen and
+     the badge stamps all have to be looking at the same problem. */
+  var instances = {};
+
+  function instFor(slot) {
+    if (!instances[slot.id]) instances[slot.id] = DATA.buildCase(slot, state.badge);
+    return instances[slot.id];
+  }
+
+  function resetInstances() { instances = {}; }
+
   function blank() {
     return {
       v: 1, realName: '', codename: '', badge: '',
@@ -30,6 +43,7 @@
   }
 
   var AV = window.OS_AVATAR;
+  var OS_QR = window.OS_QR;
 
   // A customised portrait is a packed int; otherwise it falls out of the
   // badge, so two phones draw the same face for the same agent with no
@@ -139,6 +153,7 @@
     state.realName = name;
     state.codename = makeCodename(name);
     state.badge = makeBadge(name);
+    resetInstances();
     save();
     overlay('🎖️', 'Agent ' + state.codename,
       'Badge 13579-' + state.badge + '. You are sworn in. Ms. O has a case for you already, because Ms. O always has a case for you already.',
@@ -179,10 +194,10 @@
         '<span class="case-mark">' + (isDone ? '✓' : (i + 1)) + '</span>' +
         '<span><span class="case-row-title"></span><br>' +
         '<span class="case-row-sub"></span></span>';
-      btn.querySelector('.case-row-title').textContent = c.title;
+      btn.querySelector('.case-row-title').textContent = instFor(c).title;
       btn.querySelector('.case-row-sub').textContent =
         'CASE ' + c.number + (isDone ? ' · closed' : '');
-      btn.addEventListener('click', function () { openCase(c); });
+      btn.addEventListener('click', function () { openCase(instFor(c)); });
       li.appendChild(btn);
       list.appendChild(li);
     });
@@ -620,7 +635,7 @@
     if (!rows.length) {
       var empty = document.createElement('li');
       empty.className = 'gadget-empty';
-      empty.textContent = 'Just you so far. Merge a squad file to see the others.';
+      empty.textContent = 'Just you so far. Open a tube channel below and let the others scan the code.';
       list.appendChild(empty);
       return;
     }
@@ -753,6 +768,15 @@
       var url = location.origin + location.pathname + '#squad=' + live.ticket;
       $('live-invite').value = url;
       $('live-panel').hidden = false;
+
+      /* The QR is the join flow that actually works at a party. The ticket
+         is ~170 characters, so nobody is typing it and passing one phone
+         around ten guests does not scale. */
+      try {
+        OS_QR.draw($('live-qr'), url, { px: 300, dark: '#0b0e14', light: '#ffffff' });
+      } catch (err) {
+        $('live-qr').hidden = true;   // link sharing still works
+      }
       liveStatus('live', 'Connected. Waiting for other agents…');
     } catch (err) {
       live = null;
@@ -812,7 +836,22 @@
     if (!handled) return;
     try { history.replaceState(null, '', location.pathname + location.search); }
     catch (e) { location.hash = ''; }
+    return true;
   }
+
+  /* An invite that arrives while the kit is already open only changes the
+     fragment — the browser does not reload, so nothing would run. That is
+     the likely case at a party, where guests open the site first and get
+     invited afterwards. */
+  window.addEventListener('hashchange', function () {
+    if (!importFromUrl()) return;
+    renderAll();
+    show('squad');
+    if (pendingTicket) {
+      liveStatus('connecting', 'Invite received. Tap “Join the channel”.');
+      $('live-status').hidden = false;
+    }
+  });
 
   // ── Badge ──────────────────────────────────────────────────────────
 
@@ -833,7 +872,7 @@
       var earned = state.closed.indexOf(c.id) !== -1;
       d.className = 'stamp' + (earned ? ' is-earned' : '');
       d.textContent = earned ? '★' : (i + 1);
-      d.title = c.title;
+      d.title = instFor(c).title;
       stamps.appendChild(d);
     });
   }
@@ -893,6 +932,7 @@
   $('btn-reset').addEventListener('click', function () {
     if (!window.confirm('Turn in your badge and wipe this agent?')) return;
     state = blank();
+    resetInstances();
     save();
     $('recruit-name').value = '';
     show('swearin');

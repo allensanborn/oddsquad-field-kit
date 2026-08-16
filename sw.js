@@ -3,13 +3,14 @@
    is the point: once a phone has loaded it once, the party can happen in
    a basement with no signal. Bump CACHE to ship an update. */
 
-var CACHE = 'oddsquad-field-kit-v3';
+var CACHE = 'oddsquad-field-kit-v4';
 var ASSETS = [
   './',
   'index.html',
   'style.css',
   'cases.js',
   'avatar.js',
+  'qr.js',
   'sync.js',
   'app.js',
   'icon.svg',

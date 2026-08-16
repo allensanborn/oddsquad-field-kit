@@ -1,6 +1,6 @@
 # Odd Squad Field Kit
 
-A phone-sized web app for an Odd Squad themed birthday party. Guests get sworn in as agents of Precinct 13579, work a ramp of nine math case files, and earn a `-inator` gadget for each one.
+A phone-sized web app for an Odd Squad themed birthday party. Guests get sworn in as agents of Precinct 13579, work a ramp of eleven math case files, and earn a `-inator` gadget for each one. Everyone's problems are different, so nobody can copy their neighbour.
 
 Local-first throughout. The whole kit runs with the phone in airplane mode, gadgets pass between phones with no network at all, and the squad leaderboard is a CRDT that merges cleanly whenever devices get back in touch — in any order, over any channel.
 
@@ -34,10 +34,10 @@ Nothing here reads a hostname or an absolute path, so it works from a subdirecto
 ## How the party flow works
 
 1. **Swear in.** A guest types their real name. The kit hashes it into an O-codename and an odd 4-digit badge number (Precinct 13579 does not deal in even numbers), so the same kid reloading the page comes back as the same agent.
-2. **Close cases.** Nine case files, ordered easiest to hardest so a mixed-age party self-sorts. Nothing is locked and nothing can be failed — a wrong answer just says try again, and Ms. O gives a hint on request.
+2. **Close cases.** Eleven case files, ordered easiest to hardest so a mixed-age party self-sorts. Nothing is locked and nothing can be failed — a wrong answer just says try again, and Ms. O gives a hint on request. **Every agent gets different numbers** — see below.
 3. **Earn gadgets.** One `-inator` per closed case, plus a rank promotion every couple of cases.
 4. **Use the tubes.** The phone-to-phone bit, below.
-5. **Finish.** All nine cases closed promotes the agent to Director of Precinct 13579.
+5. **Finish.** All eleven cases closed promotes the agent to Director of Precinct 13579.
 
 ## The tubes (phone to phone, no network)
 
@@ -138,6 +138,52 @@ Modelled on the browser examples in [iroh-examples](https://github.com/n0-comput
 
 `e2e/gossip.mjs` drives two real browser contexts through the whole path and asserts a roster crosses between them over n0's relays. See `e2e/README.md`.
 
+## Nobody gets the same questions
+
+A case is a **slot**, not a fixed question. Each slot holds one or more variants, and a variant builds its actual numbers from a generator seeded by the agent's badge. So:
+
+- two children sitting together get different problems and cannot copy an answer across
+- the same child reloading gets *their* problem back, which matters because progress, hints and the roster all key off case id
+- everyone still gets the same kind of problem at the same difficulty, so the ramp stays fair and the leaderboard stays comparable
+
+Across the 4500 possible badges, the slots produce this many distinct problems each:
+
+```
+244, 42, 243, 64, 89, 54, 70, 92, 244, 244
+```
+
+Slot 2 is the lowest because "count the things" only has so many honest forms; it varies the object and the count. `test.mjs` asserts a floor on this — the doubling slot originally produced only 4 distinct problems and the test caught it.
+
+Editing lives in `cases.js`. A variant is a function of a seeded RNG returning the dynamic half of a case:
+
+```js
+function (r) {
+  var step = pick(r, [2, 3, 5, 10]);
+  var start = step * int(r, 1, 8);
+  return {
+    kind: 'number',
+    title: 'Tube Malfunction',
+    dispatch: '…',
+    art: [start, start + step, start + step * 2, start + step * 3].join(' → ') + ' → ❓',
+    prompt: 'What number is the missing tube?',
+    answer: start + step * 4,
+    hint: '…',
+  };
+}
+```
+
+Add a variant to a slot's `variants` array and it enters the rotation. Ranks scale off `CASES.length`, so adding a whole slot cannot silently make the top rank unreachable.
+
+## Joining a squad: the QR code
+
+The roster only shows agents you have actually heard from, so the question that matters is how ten phones get onto one channel. A squad invite is a ~220 character URL — no child is typing that, and passing one phone around does not scale.
+
+So the host taps **Open a tube channel** and the app renders a QR. Everyone else points a camera at it and taps the notification. That is the whole join flow.
+
+`qr.js` is a small self-contained encoder — byte mode, error correction level M, versions 1-15. Level M rather than L because the thing being scanned is a phone screen held by a six-year-old at an angle. It is verified by *decoding* what it draws with the browser's own `BarcodeDetector` (`node test-qr.mjs`, 20 checks), because an encoder that only agrees with itself proves nothing.
+
+An invite arriving while the kit is already open only changes the URL fragment, so the app also listens for `hashchange` — without that, a guest who already had the site open would tap the link and silently nothing would happen.
+
 ## Pixel portraits
 
 Every agent gets a 16x16 pixel portrait. It derives from the badge number, so it costs **zero bytes to share** and two phones independently draw the same face for the same agent. Roughly 4100 of the 4500 possible badges produce a visually distinct portrait.
@@ -156,6 +202,8 @@ To add features, extend `FIELDS` in `avatar.js` and the packer widens automatica
 | `style.css` | Dark agency navy and badge gold, thumb-sized targets |
 | `cases.js` | Case files, gadgets, ranks, O-names, detector findings — **edit this to change the puzzles** |
 | `avatar.js` | Procedural pixel-portrait generator: template, palettes, packing |
+| `qr.js` | Self-contained QR encoder for squad invites |
+| `test-qr.mjs` | Decodes generated QR codes with a real reader |
 | `sync.js` | The roster CRDT, its wire format, and merge. No transport, on purpose |
 | `app.js` | State, rendering, answer checking, tube codes, roster UI |
 | `live.js` | Lazy-loaded glue for the iroh-gossip transport |
@@ -202,10 +250,11 @@ Add or remove cases freely — the progress bar, badge stamps, and rank threshol
 node test.mjs
 ```
 
-45 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
+49 checks. Runs the real `cases.js`, `avatar.js`, `sync.js` and `app.js` against a stub DOM, so it tests the shipping code. It covers the failure modes that would actually spoil a party:
 
 - **the app rejecting a correct answer.** Every case is solved by driving its real widgets — tapping keypad keys, toggling option tiles, ordering chips — and then the real check handler. Wrong answers must bounce without closing the case, and a case must be retryable after one.
-- **art that contradicts the answer.** When a case's art ends in `❓`, that `❓` has to *be* the answer. The check parses the art into a sequence (counting repeated emoji, so `🥪🥪` reads as 2) and requires it to continue arithmetically or geometrically into the stated answer. This is the invariant c6 broke.
+- **art that contradicts the answer.** A `❓` in the art has to *be* the answer. In a sequence it must be last and the sequence must continue into it (counting repeated emoji, so `🥪🥪` reads as 2); in an equation, substituting the answer must make the equation true. Checked across every generated instance of every variant, not one literal.
+- **generated cases going wrong at the edges** — 2684 instances are built and checked for options containing their answer, sorted orders being real permutations, counting art holding exactly as many items as the answer, whole positive answers, and the lineup clues singling out exactly one suspect.
 - a tube code delivering the wrong gadget — every single-character corruption of every code is tried, currently 0 of 1080 mis-deliver
 - two children colliding on the same badge number (worst case over 500 simulated parties of 20: 2)
 - the three CRDT laws, against 200 random roster pairs each, plus convergence along two different gossip paths

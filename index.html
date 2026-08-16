@@ -176,9 +176,13 @@
       </div>
 
       <div id="live-panel" hidden>
-        <div class="ticket-label">Invite link — anyone who opens it joins the channel</div>
-        <textarea id="live-invite" class="text-input roster-blob" rows="3" readonly></textarea>
-        <button class="btn btn-primary btn-block" id="btn-live-copy">Copy the invite link</button>
+        <div class="ticket-label">Point a phone camera at this to join the squad</div>
+        <div class="qr-wrap"><canvas id="live-qr" aria-label="Squad invite code"></canvas></div>
+        <button class="btn btn-primary btn-block" id="btn-live-copy">Send the invite link instead</button>
+        <details class="qr-details">
+          <summary>Show the link as text</summary>
+          <textarea id="live-invite" class="text-input roster-blob" rows="3" readonly></textarea>
+        </details>
         <button class="btn btn-ghost btn-block" id="btn-live-stop">Leave the channel</button>
       </div>
 
@@ -281,6 +285,7 @@
      downloaded file:// copy if the wifi ever gives up at the party. -->
 <script src="cases.js"></script>
 <script src="avatar.js"></script>
+<script src="qr.js"></script>
 <script src="sync.js"></script>
 <script src="app.js"></script>
 </body>

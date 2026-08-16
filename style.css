@@ -361,6 +361,21 @@ body {
 .sync-dot.is-on { color: var(--green); }
 
 /* ── Live tube network ────────────────────────────────── */
+.qr-wrap {
+  background: #fff; border-radius: var(--radius);
+  padding: 10px; margin: 12px 0;
+  display: flex; justify-content: center;
+}
+/* A QR must stay hard-edged and must keep its quiet zone, or scanners
+   simply will not see it. */
+#live-qr {
+  image-rendering: pixelated;
+  width: 100%; max-width: 300px; height: auto;
+}
+.qr-details { margin-top: 10px; }
+.qr-details summary {
+  color: var(--ink-dim); font-size: 14px; cursor: pointer; padding: 6px 0;
+}
 .live-status {
   display: flex; align-items: center; gap: 10px;
   background: var(--navy-800); border: 1px solid var(--navy-700);
@@ -388,7 +403,9 @@ canvas.badge-avatar, canvas.roster-avatar, .avatar-option canvas {
   border: 2px solid var(--gold);
 }
 .roster-avatar {
-  width: 38px; height: 38px; flex: 0 0 auto;
+  /* The portrait is how you recognise an agent across the room, so it gets
+     more room than a decorative icon would. */
+  width: 48px; height: 48px; flex: 0 0 auto;
   background: rgba(0,0,0,.22); border-radius: 9px;
 }
 .avatar-picker {
