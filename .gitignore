@@ -1,0 +1,6 @@
+# Dependency installs, wherever they land. Two branches already carry a
+# per-directory rule for this (e2e/.gitignore, and pod/.gitignore on pod-badges),
+# but pod/ does not exist on main at all -- so checking out pod-badges, installing,
+# and coming back to main left 2,130 files of node_modules showing as untracked
+# with no rule on this branch to cover them.
+node_modules/
